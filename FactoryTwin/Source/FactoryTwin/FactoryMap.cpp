@@ -79,23 +79,20 @@ void AFactoryMap::BuildPath()
 		};
 
 	// 반시계 방향 한 바퀴: LOAD 정지 지점에서 출발해 북쪽(-Y)으로
-	AddPoint(119.0f, 72.0f, TEXT("LOAD"));
-	AddPoint(119.0f, 36.6f, NAME_None);
-	AddArc(105.0f, 36.6f, 0.0f, -90.0f); // -> (105, 22.6)
-	AddPoint(65.0f, 22.6f, TEXT("P1"));
-	AddPoint(36.0f, 22.6f, NAME_None);
-	AddArc(36.0f, 36.6f, -90.0f, -180.0f); // -> (22, 36.6)
-	AddPoint(22.0f, 52.0f, TEXT("P2"));
-	AddPoint(22.0f, 95.0f, TEXT("P3"));
-	AddPoint(22.0f, 105.0f, NAME_None);
-	AddArc(36.0f, 105.0f, 180.0f, 90.0f); // -> (36, 119)
-	AddPoint(53.0f, 119.0f, TEXT("P4"));
-	AddPoint(95.0f, 119.0f, TEXT("INSP"));
-
-	// LOAD로 돌아가는 복귀 구간 (실물 맵에서는 쓰지 않는 선으로 그려져 있음, 운용 방식 미정)
-	AddPoint(105.0f, 119.0f, NAME_None);
-	AddArc(105.0f, 105.0f, 90.0f, 0.0f); // -> (119, 105)
-	AddPoint(119.0f, 84.0f, NAME_None);
+	AddPoint(85.0f, 50.0f, TEXT("LOAD"));
+	AddPoint(85.0f, 29.0f, NAME_None);
+	AddArc(71.0f, 29.0f, 0.0f, -90.0f);
+	AddPoint(43.63f, 15.0f, TEXT("P1"));
+	AddPoint(29.0f, 15.0f, NAME_None);
+	AddArc(29.0f, 29.0f, -90.0f, -180.0f);
+	AddPoint(15.0f, 38.87f, TEXT("P2"));
+	AddPoint(15.0f, 67.5f, TEXT("P3"));
+	AddPoint(15.0f, 71.0f, NAME_None);
+	AddArc(29.0f, 71.0f, 180.0f, 90.0f);
+	AddPoint(38.87f, 85.0f, TEXT("P4"));
+	AddPoint(67.5f, 85.0f, TEXT("INSP"));
+	AddPoint(71.0f, 85.0f, NAME_None);
+	AddArc(71.0f, 71.0f, 90.0f, 0.0f);
 
 	LoopSpline->SetClosedLoop(true, false);
 	LoopSpline->UpdateSpline();
