@@ -79,21 +79,22 @@ void AFactoryMap::BuildPath()
 		};
 
 	// 반시계 방향 한 바퀴: LOAD 정지 지점에서 출발해 북쪽(-Y)으로
-	AddPoint(85.0f, 50.0f, TEXT("LOAD"));
-	AddPoint(85.0f, 29.0f, NAME_None);
-	AddArc(71.0f, 29.0f, 0.0f, -90.0f);
-	AddPoint(43.63f, 15.0f, TEXT("P1"));
+	AddPoint(50.0f, 15.0f, TEXT("LOAD"));
 	AddPoint(29.0f, 15.0f, NAME_None);
 	AddArc(29.0f, 29.0f, -90.0f, -180.0f);
-	AddPoint(15.0f, 38.87f, TEXT("P2"));
-	AddPoint(15.0f, 67.5f, TEXT("P3"));
+	AddPoint(15.0f, 38.87f, TEXT("P1"));
+	AddPoint(15.0f, 67.5f, TEXT("P2"));
 	AddPoint(15.0f, 71.0f, NAME_None);
 	AddArc(29.0f, 71.0f, 180.0f, 90.0f);
-	AddPoint(38.87f, 85.0f, TEXT("P4"));
-	AddPoint(67.5f, 85.0f, TEXT("INSP"));
+	AddPoint(38.87f, 85.0f, TEXT("P3"));
+	AddPoint(67.5f, 85.0f, TEXT("P4"));
 	AddPoint(71.0f, 85.0f, NAME_None);
 	AddArc(71.0f, 71.0f, 90.0f, 0.0f);
+	AddPoint(85.0f, 43.63f, TEXT("INSP"));
+	AddPoint(85.0f, 29.0f, NAME_None);
+	AddArc(71.0f, 29.0f, 0.0f, -90.0f);
 
+	// 닫힌 고리: (71, 15) → LOAD
 	LoopSpline->SetClosedLoop(true, false);
 	LoopSpline->UpdateSpline();
 }
