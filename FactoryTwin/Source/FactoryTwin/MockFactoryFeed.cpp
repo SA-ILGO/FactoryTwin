@@ -29,6 +29,8 @@ void AMockFactoryFeed::BeginPlay()
 	}
 	StopIndex = 0;
 	Phase = 0;
+	BatteryLevel = FMath::Clamp(StartBatteryLevel, 1, 5);
+	AgvMode = EAgvMode::Auto;
 	SendAgv(EAgvMotion::Stopped, 0, NextIndex(0), EPositionSource::StationConfirmed);
 	GetWorldTimerManager().SetTimer(
 		HeartbeatTimer, this, &AMockFactoryFeed::SendHeartbeats, HeartbeatSeconds, true);
@@ -45,6 +47,22 @@ void AMockFactoryFeed::EndPlay(const EEndPlayReason::Type EndPlayReason)
 FName AMockFactoryFeed::CurrentBody() const
 {
 	return FName(*FString::Printf(TEXT("BODY-%03d"), BodyCounter));
+}
+FName AMockFactoryFeed::CurrentJob() const
+{
+	return FName(*FString::Printf(TEXT("JOB-%03d"), BodyCounter));
+}
+ELampState AMockFactoryFeed::LampForOperation(EOperationState Operation)
+{
+	// 가정: 현장 LED 규칙(설명서)이 정해지면 고친다
+	switch (Operation)
+	{
+	case EOperationState::Waiting:  return ELampState::YellowBlink; // 허가 대기
+	case EOperationState::Working:  return ELampState::Green;
+	case EOperationState::Complete: return ELampState::Green;
+	case EOperationState::Error:    return ELampState::RedBlink;
+	default:                        return ELampState::Off;
+	}
 }
 int32 AMockFactoryFeed::NextIndex(int32 Index) const
 {
@@ -72,9 +90,11 @@ void AMockFactoryFeed::Send(FName StationId, EOperationState Operation, FName Bo
 		FStationState Update;
 		Update.StationId = StationId;
 		Update.Operation = Operation;
+		Update.Lamp = LampForOperation(Operation);
 		Update.BodyId = BodyId;
+		Update.JobId = BodyId.IsNone() ? NAME_None : CurrentJob(); // 차체가 있을 때만 작업 번호
 		Update.Source = EDataSource::Simulated;
-		Store->ApplyStationUpdate(Update);
+		Store->ApplyStationUpdate(Update); // StateSinceSeconds = 0 → 저장소가 바뀐 시각을 적음
 	}
 }
 void AMockFactoryFeed::SendAgv(EAgvMotion Motion, int32 LastIndex, int32 NextStopIndex, EPositionSource
@@ -90,9 +110,19 @@ void AMockFactoryFeed::SendAgv(EAgvMotion Motion, int32 LastIndex, int32 NextSto
 	Update.Motion = Motion;
 	Update.LastStationId = StationIds[LastIndex];
 	Update.NextStationId = StationIds[NextStopIndex];
+	// wa: 서 있으면 그 자리 번호(순서 = 0~5), 이동 중이면 없음
+	Update.WaitAt = (Motion == EAgvMotion::Stopped) ? LastIndex : -1;
+	Update.Mode = AgvMode;
+	Update.BatteryLevel = BatteryLevel;
+	// 3셀 예시 문턱(v0.2 4절)보다 조금 높은 정지 전압
+	static const float VoltByLevel[] = { 0.0f, 10.2f, 10.6f, 11.0f, 11.4f, 11.8f };
+	Update.BatteryVolt = VoltByLevel[FMath::Clamp(BatteryLevel, 0, 5)];
 	Update.PositionSource = PositionSource;
 	Update.CarrierBodyId = CurrentBody();
 	Update.Source = EDataSource::Simulated;
+	LastMotion = Motion;
+	LastSentIndex = LastIndex;
+	LastSentNext = NextStopIndex;
 	Store->ApplyAgvUpdate(Update);
 }
 void AMockFactoryFeed::SendHeartbeats()
@@ -156,6 +186,10 @@ void AMockFactoryFeed::StepScenario()
 		if (StopIndex == 0)
 		{
 			BodyCounter++; // LOAD로 돌아옴: 다음 차체를 실음
+			if (bDrainBattery && BatteryLevel > 1)
+			{
+				BatteryLevel--; // 한 바퀴마다 한 칸 (줄어들기만 함)
+			}
 		}
 		SendAgv(EAgvMotion::Stopped, StopIndex, NextIndex(StopIndex), EPositionSource::StationConfirmed);
 		Phase = 0;
@@ -181,6 +215,13 @@ void AMockFactoryFeed::SetStationLinkCut(FName StationId, bool bCut)
 bool AMockFactoryFeed::IsStationLinkCut(FName StationId) const
 {
 	return CutStations.Contains(StationId);
+}
+void AMockFactoryFeed::SetAgvMode(EAgvMode NewMode)
+{
+	AgvMode = NewMode;
+	const EPositionSource Pos = (LastMotion == EAgvMotion::Moving)
+		? EPositionSource::Estimated : EPositionSource::StationConfirmed;
+	SendAgv(LastMotion, LastSentIndex, LastSentNext, Pos);
 }
 void AMockFactoryFeed::SetAutoScenario(bool bEnabled)
 {

@@ -10,6 +10,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnStationChanged, const FStationState&, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvChanged, const FAgvState&, State);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvPoseChanged, const FAgvPose&, State);
 
 /**
  * 
@@ -50,6 +51,21 @@ class FACTORYTWIN_API UFactoryStateSubsystem : public UGameInstanceSubsystem
 		UPROPERTY(BlueprintAssignable, Category = "Factory|AGV")
 		FOnAgvChanged OnAgvChanged;
 
+		// ---- AGV 웹캠 위치 ----
+		// 트윈 중계 프로그램(UDP)이 10Hz로 넣는다. ok:0이면 위치는 마지막 값 그대로 둔다
+		UFUNCTION(BlueprintCallable, Category = "Factory|AGV")
+		void ApplyAgvPose(const FAgvPose& Update);
+
+		UFUNCTION(BlueprintCallable, Category = "Factory|AGV")
+		bool GetAgvPose(FName AgvId, FAgvPose& OutPose) const;
+
+		// 1초 넘게 ok:1이 없었으면 true ("위치 확인 안 됨")
+		UFUNCTION(BlueprintPure, Category = "Factory|AGV")
+		static bool IsPoseLost(const FAgvPose& Pose);
+
+		UPROPERTY(BlueprintAssignable, Category = "Factory|AGV")
+		FOnAgvPoseChanged OnAgvPoseChanged;
+
 		UFUNCTION(BlueprintPure, Category = "Factory|View")
 		TArray<FAgvState> GetAllAgvs() const;
 		
@@ -67,8 +83,23 @@ class FACTORYTWIN_API UFactoryStateSubsystem : public UGameInstanceSubsystem
 		UFUNCTION(BlueprintPure, Category = "Factory|Display")
 		static FText GetSourceLabel(EDataSource Source);
 
+		// 화면(목록·스트립·배지·상세)에 쓰는 공정 상태색. st 기준
 		UFUNCTION(BlueprintPure, Category = "Factory|Display")
 		static FLinearColor GetDisplayColor(const FStationState& State);
+
+		// "G 초록" / "Yb 노랑 깜빡임" / "–"
+		UFUNCTION(BlueprintPure, Category = "Factory|Display")
+		static FText GetLampLabel(ELampState Lamp);
+
+		// 3D 램프에 칠할 색. lamp 기준. 깜빡이는 램프는 bBlinkOn=false일 때 꺼진 색
+		UFUNCTION(BlueprintPure, Category = "Factory|Display")
+		static FLinearColor GetLampColor(const FStationState& State, bool bBlinkOn);
+
+		UFUNCTION(BlueprintPure, Category = "Factory|Display")
+		static bool IsLampBlinking(ELampState Lamp);
+
+		UFUNCTION(BlueprintPure, Category = "Factory|Display")
+		static FText GetAgvModeLabel(EAgvMode Motion);
 
 		UFUNCTION(BlueprintPure, Category = "Factory|Display")
 		static FText GetAgvMotionLabel(EAgvMotion Motion);
@@ -78,10 +109,13 @@ class FACTORYTWIN_API UFactoryStateSubsystem : public UGameInstanceSubsystem
 
 		static constexpr double StaleAfterSeconds = 3.0;
 		static constexpr double OfflineAfterSeconds = 10.0;
+		static constexpr double PoseLostAfterSeconds = 1.0;
 
 private:
 	TMap<FName, FStationState> Stations;
 	TMap<FName, FAgvState> Agvs;
+	TMap<FName, FAgvPose> AgvPoses;
+
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	bool CheckFreshness(float DeltaTime);

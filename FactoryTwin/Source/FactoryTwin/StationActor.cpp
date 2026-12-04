@@ -134,6 +134,18 @@ void AStationActor::ApplyVisual()
 	if (LampMID)
 	{
 		LampMID->SetVectorParameterValue(
-			TEXT("StatusColor"), UFactoryStateSubsystem::GetDisplayColor(ViewState));
+			TEXT("StatusColor"),
+			UFactoryStateSubsystem::GetLampColor(ViewState, bBlinkOn));
 	}
+}
+
+void AStationActor::ToggleBlink()
+{
+	if (!UFactoryStateSubsystem::IsLampBlinking(ViewState.Lamp))
+	{
+		bBlinkOn = true; // 깜빡이지 않는 램프는 늘 켜진 쪽
+		return;
+	}
+	bBlinkOn = !bBlinkOn;
+	ApplyVisual();
 }

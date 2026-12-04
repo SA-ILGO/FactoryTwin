@@ -69,6 +69,11 @@ private:
 	UFUNCTION()
 	void HandleStationChanged(const FStationState& NewState);
 
+	// Yb·Rb 램프 깜빡임 (0.5초마다 켜짐/꺼짐)
+	FTimerHandle BlinkTimer;
+	bool bBlinkOn = true;
+	void ToggleBlink();
+
 	void PlaceModelRoot();
 	void ApplyVisual();
 };

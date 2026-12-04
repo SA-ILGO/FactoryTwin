@@ -32,6 +32,18 @@ public:
 	float TravelSpeed = 20.0f * FactoryModel::MapToWorld;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mock", meta = (ClampMin = "0.5"))
 	float HeartbeatSeconds = 1.0f;
+	// 05-0: 한 바퀴 돌 때마다 배터리 한 칸씩 줄임 (1칸 경고 확인용). 1칸이면 그대로 둠
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mock")
+	bool bDrainBattery = true;
+	// 05-0: 처음 배터리 칸 (1~5)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mock", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 StartBatteryLevel = 5;
+	// 05-0: 테스트 버튼용. AGV 운전 방식을 바꿔 보냄
+	UFUNCTION(BlueprintCallable, Category = "Mock")
+	void SetAgvMode(EAgvMode NewMode);
+	// 05-0: st에 맞는 램프 (가정 규칙. 현장 LED 규칙이 정해지면 이 함수만 고침)
+	UFUNCTION(BlueprintPure, Category = "Mock")
+	static ELampState LampForOperation(EOperationState Operation);
 	// 테스트 버튼이 부르는 함수. 데이터만 보내고 액터는 건드리지 않음
 	UFUNCTION(BlueprintCallable, Category = "Mock")
 	void InjectOperation(FName StationId, EOperationState Operation);
@@ -55,8 +67,15 @@ private:
 	int32 BodyCounter = 1;
 	int32 StopIndex = 0; // AGV가 있는 (이동 중이면 향하는) 정지 지점
 	int32 Phase = 0;
+	int32 BatteryLevel = 5;
+	EAgvMode AgvMode = EAgvMode::Auto;
+	// 마지막으로 보낸 AGV 값 (모드만 바꿔 다시 보낼 때 씀)
+	EAgvMotion LastMotion = EAgvMotion::Stopped;
+	int32 LastSentIndex = 0;
+	int32 LastSentNext = 1;
 	UFactoryStateSubsystem* GetStore() const;
 	FName CurrentBody() const;
+	FName CurrentJob() const;
 	int32 NextIndex(int32 Index) const;
 	float TravelSeconds(int32 FromIndex, int32 ToIndex) const;
 	void Send(FName StationId, EOperationState Operation, FName BodyId);

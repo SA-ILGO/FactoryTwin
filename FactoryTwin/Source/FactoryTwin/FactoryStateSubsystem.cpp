@@ -3,6 +3,34 @@
 
 #include "FactoryStateSubsystem.h"
 
+// 05-0: 웹캠 없이 위치 경로를 시험하는 콘솔 명령 (Play 중 ` 키)
+// twin.pose 412 233 87 → AGV-001, ok:1
+// twin.pose 0 0 0 0 → ok:0 (마지막 위치 유지, 1초 뒤 "위치 확인 안 됨")
+static FAutoConsoleCommandWithWorldAndArgs GTwinPoseCommand(
+	TEXT("twin.pose"),
+	TEXT("twin.pose <x_mm> <y_mm> <yaw_deg> [ok=1] : AGV-001 웹캠 위치를 흉내 냄"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		UFactoryStateSubsystem* Store = GameInstance ? GameInstance->GetSubsystem<UFactoryStateSubsystem>() : nullptr;
+			
+		if (!Store || Args.Num() < 3)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("사용법: twin.pose <x_mm> <y_mm> <yaw_deg> [ok=1]"));
+			return;
+		}
+
+		static int32 Seq = 0;
+		FAgvPose Pose;
+		Pose.AgvId = TEXT("AGV-001");
+		Pose.Seq = ++Seq;
+		Pose.XMm = FCString::Atof(*Args[0]);
+		Pose.YMm = FCString::Atof(*Args[1]);
+		Pose.YawDeg = FCString::Atof(*Args[2]);
+		Pose.bValid = Args.Num() < 4 || FCString::Atoi(*Args[3]) != 0;
+		Store->ApplyAgvPose(Pose);
+	}));
+
 namespace
 {
 	// Works for both FStationState and FAgvState
@@ -41,11 +69,27 @@ void UFactoryStateSubsystem::ApplyStationUpdate(const FStationState& Update)
 		return;
 	}
 
+	const bool bIsNew = !Stations.Contains(Update.StationId);
 	FStationState& Stored = Stations.FindOrAdd(Update.StationId);
+	const bool bOperationChanged = bIsNew || Stored.Operation != Update.Operation;
+
 	Stored.StationId = Update.StationId;
 	Stored.Operation = Update.Operation;
+	Stored.Lamp = Update.Lamp;
+	Stored.JobId = Update.JobId;
 	Stored.BodyId = Update.BodyId;
 	Stored.Source = Update.Source;
+
+	// 상태가 된 시각: 보낸 쪽이 알려 주면 그 값, 아니면 상태가 바뀐 순간을 저장소가 적음
+	if (Update.StateSinceSeconds > 0.0)
+	{
+		Stored.StateSinceSeconds = Update.StateSinceSeconds;
+	}
+	else if (bOperationChanged)
+	{
+		Stored.StateSinceSeconds = FPlatformTime::Seconds();
+	}
+
 	MarkReceived(Stored); // 마지막 수신 시간 기록
 
 	// 안전하게 브로드캐스트
@@ -95,6 +139,10 @@ void UFactoryStateSubsystem::ApplyAgvUpdate(const FAgvState& Update)
 	FAgvState& Stored = Agvs.FindOrAdd(Update.AgvId);
 	Stored.AgvId = Update.AgvId;
 	Stored.Motion = Update.Motion;
+	Stored.WaitAt = Update.WaitAt;
+	Stored.Mode = Update.Mode;
+	Stored.BatteryLevel = Update.BatteryLevel;
+	Stored.BatteryVolt = Update.BatteryVolt;
 	Stored.LastStationId = Update.LastStationId;
 	Stored.NextStationId = Update.NextStationId;
 	Stored.PositionSource = Update.PositionSource;
@@ -133,6 +181,53 @@ bool UFactoryStateSubsystem::GetAgvState(FName AgvId, FAgvState& OutState) const
 		return true;
 	}
 	return false;
+}
+
+void UFactoryStateSubsystem::ApplyAgvPose(const FAgvPose& Update)
+{
+	if (Update.AgvId.IsNone())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("ApplyAgvPose: AgvId is empty."));
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	FAgvPose& Stored = AgvPoses.FindOrAdd(Update.AgvId);
+	Stored.AgvId = Update.AgvId;
+	Stored.Seq = Update.Seq;
+	Stored.bValid = Update.bValid;
+	Stored.LastReceivedSeconds = Now;
+
+	// v0.2 3절: 마커가 안 보이면(ok:0) 마지막 위치에 멈춰 둔다. 추측해서 움직이지 않는다
+	if (Update.bValid)
+	{
+		Stored.XMm = Update.XMm;
+		Stored.YMm = Update.YMm;
+		Stored.YawDeg = Update.YawDeg;
+		Stored.LastValidSeconds = Now;
+	}
+
+	const FAgvPose Snapshot = Stored;
+	OnAgvPoseChanged.Broadcast(Snapshot);
+}
+
+bool UFactoryStateSubsystem::GetAgvPose(FName AgvId, FAgvPose& OutPose) const
+{
+	if (const FAgvPose* Found = AgvPoses.Find(AgvId))
+	{
+		OutPose = *Found;
+		return true;
+	}
+	return false;
+}
+
+bool UFactoryStateSubsystem::IsPoseLost(const FAgvPose& Pose)
+{
+	if (Pose.LastValidSeconds <= 0.0)
+	{
+		return true; // 한 번도 보인 적 없음
+	}
+	return FPlatformTime::Seconds() - Pose.LastValidSeconds > PoseLostAfterSeconds;
 }
 
 // ---------------- Freshness ----------------
@@ -200,11 +295,20 @@ FText UFactoryStateSubsystem::GetOperationLabel(EOperationState Operation)
 {
 	switch (Operation)
 	{
-	case EOperationState::Working: return NSLOCTEXT("Factory", "OpWorking", "WORKING");
-	case EOperationState::Waiting: return NSLOCTEXT("Factory", "OpWaiting", "WAITING");
-	case EOperationState::Complete: return NSLOCTEXT("Factory", "OpComplete", "COMPLETE");
-	case EOperationState::Error: return NSLOCTEXT("Factory", "OpError", "ERROR");
-	default: return NSLOCTEXT("Factory", "OpIdle", "IDLE");
+	case EOperationState::Working:
+		return NSLOCTEXT("Factory", "OpWorking", "WORK");
+
+	case EOperationState::Waiting:
+		return NSLOCTEXT("Factory", "OpWaiting", "WAIT");
+
+	case EOperationState::Complete:
+		return NSLOCTEXT("Factory", "OpComplete", "DONE");
+
+	case EOperationState::Error:
+		return NSLOCTEXT("Factory", "OpError", "FAULT");
+
+	default:
+		return NSLOCTEXT("Factory", "OpIdle", "IDLE");
 	}
 }
 
@@ -253,6 +357,71 @@ FLinearColor UFactoryStateSubsystem::GetDisplayColor(const FStationState& State)
 	}
 
 	return Base;
+}
+
+namespace
+{
+	const FLinearColor LampDark(0.08f, 0.08f, 0.09f, 1.0f);     // 꺼짐 · 끊김
+	const FLinearColor LampUnknown(0.20f, 0.21f, 0.23f, 1.0f);  // 아직 못 받음
+	const FLinearColor LampYellow(1.00f, 0.75f, 0.05f, 1.0f);
+	const FLinearColor LampGreen(0.05f, 0.80f, 0.40f, 1.0f);
+	const FLinearColor LampRed(1.00f, 0.08f, 0.15f, 1.0f);
+}
+
+FText UFactoryStateSubsystem::GetLampLabel(ELampState Lamp)
+{
+	switch (Lamp)
+	{
+	case ELampState::Off:         return NSLOCTEXT("Factory", "LampOff", "0 꺼짐");
+	case ELampState::YellowBlink: return NSLOCTEXT("Factory", "LampYb", "Yb 노랑 깜빡임");
+	case ELampState::Green:       return NSLOCTEXT("Factory", "LampG", "G 초록");
+	case ELampState::Red:         return NSLOCTEXT("Factory", "LampR", "R 빨강");
+	case ELampState::RedBlink:    return NSLOCTEXT("Factory", "LampRb", "Rb 빨강 깜빡임");
+	default:                      return NSLOCTEXT("Factory", "LampUnknown", "–");
+	}
+}
+
+bool UFactoryStateSubsystem::IsLampBlinking(ELampState Lamp)
+{
+	return Lamp == ELampState::YellowBlink || Lamp == ELampState::RedBlink;
+}
+
+FLinearColor UFactoryStateSubsystem::GetLampColor(const FStationState& State, bool bBlinkOn)
+{
+	// 끊기면 현장 LED를 알 수 없으므로 어둡게 (v0.2: 공정 끊김 = 회색)
+	if (State.Connection == EDataFreshness::Offline)
+	{
+		return LampDark;
+	}
+
+	FLinearColor Base;
+	switch (State.Lamp)
+	{
+		case ELampState::Off: Base = LampDark; break;
+		case ELampState::YellowBlink: Base = bBlinkOn ? LampYellow : LampDark; break;
+		case ELampState::Green: Base = LampGreen; break;
+		case ELampState::Red: Base = LampRed; break;
+		case ELampState::RedBlink: Base = bBlinkOn ? LampRed : LampDark; break;
+		default: Base = LampUnknown; break;
+	}
+
+	if (State.Connection == EDataFreshness::Stale)
+	{
+		// 마지막 값은 남기되 흐리게
+		return FLinearColor(Base.R * 0.35f, Base.G * 0.35f, Base.B * 0.35f, 1.0f);
+	}
+
+	return Base;
+}
+
+FText UFactoryStateSubsystem::GetAgvModeLabel(EAgvMode Mode)
+{
+	switch (Mode)
+	{
+	case EAgvMode::Auto:   return NSLOCTEXT("Factory", "ModeAuto", "자동");
+	case EAgvMode::Manual: return NSLOCTEXT("Factory", "ModeManual", "수동");
+	default:               return NSLOCTEXT("Factory", "ModeUnknown", "–");
+	}
 }
 
 FText UFactoryStateSubsystem::GetAgvMotionLabel(EAgvMotion Motion)

@@ -9,11 +9,32 @@
 UENUM(BlueprintType)
 enum class EOperationState : uint8
 {
-	Idle,
-	Working,
-	Waiting,
-	Complete,
-	Error
+	Idle		UMETA(DisplayName = "IDLE"),
+	Working		UMETA(DisplayName = "WORK"),
+	Waiting		UMETA(DisplayName = "WAIT"),
+	Complete	UMETA(DisplayName = "DONE"),
+	Error		UMETA(DisplayName = "FAULT")
+};
+
+// 공정 램프 
+UENUM(BlueprintType)
+enum class ELampState : uint8
+{
+	Unknown		UMETA(DisplayName = "-"),
+	Off			UMETA(DisplayName = "0"),
+	YellowBlink UMETA(DisplayName = "Yb"),
+	Green		UMETA(DisplayName = "G"),
+	Red			UMETA(DisplayName = "R"),
+	RedBlink	UMETA(DisplayName = "Rb")
+};
+
+// AGV 운전 방식 
+UENUM(BlueprintType)
+enum class EAgvMode : uint8
+{
+	Unknown UMETA(DisplayName = "-"),
+	Auto	UMETA(DisplayName = "AUTO"),
+	Manual  UMETA(DisplayName = "MANUAL")
 };
 
 UENUM(BlueprintType)
@@ -59,10 +80,20 @@ struct FStationState
 	EOperationState Operation = EOperationState::Idle;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	ELampState Lamp = ELampState::Unknown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	FName JobId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
 	FName BodyId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
 	EDataSource Source = EDataSource::Simulated;
+
+	// 지금 상태(Operation)가 된 시각 (FPlatformTime 기준).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	double StateSinceSeconds = 0.0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
 	EDataFreshness Connection = EDataFreshness::Offline;
@@ -90,6 +121,21 @@ struct FAgvState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
 	FName NextStationId;
 
+	// wa: 기다리는 자리 번호 (노랑 0, P1 1 ... 검사 5). -1 = 없음(null)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	int32 WaitAt = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	EAgvMode Mode = EAgvMode::Unknown;
+
+	// v0.2 batLv (1~5). 0 = 모름(null)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	int32 BatteryLevel = 0;
+
+	// v0.2 batV (정지 중 10초 평균 전압). 0 이하 = 모름(null)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	float BatteryVolt = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
 	EPositionSource PositionSource = EPositionSource::StationConfirmed;
 
@@ -107,6 +153,44 @@ struct FAgvState
 	double LastReceivedSeconds = 0.0;
 
 };
+
+// 천장 웹캠이 잰 AGV 위치 (v0.2 agv/1/cam: seq, x, y, yaw, ok).
+// 10Hz로 오므로 FAgvState와 따로 두고, 저장소의 일반 방송(OnAgvChanged)을 거치지 않는다.
+USTRUCT(BlueprintType)
+struct FAgvPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	FName AgvId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	int32 Seq = 0;
+
+	// 맵 좌표 (mm). 원점 = 기준 마커 id 0 모서리, x 오른쪽, y 위쪽
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	float XMm = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	float YMm = 0.0f;
+
+	// +x가 0도, 반시계가 +
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	float YawDeg = 0.0f;
+
+	// ok: 이번 프레임에 마커가 보였는지. false면 X/Y/Yaw는 마지막으로 보인 값 그대로
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	bool bValid = false;
+
+	// 저장소가 적는 값
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
+	double LastReceivedSeconds = 0.0;
+
+	// 마지막으로 ok:1을 받은 시각. 1초 넘게 지나면 "위치 확인 안 됨"
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
+	double LastValidSeconds = 0.0;
+};
+
 
 namespace FactoryModel
 {

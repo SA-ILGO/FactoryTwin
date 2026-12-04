@@ -86,6 +86,37 @@ namespace
 	}
 }
 
+// 05-0: wa 번호 → 정지 지점 ID (DA_StationDefs의 Order로 찾음). 없으면 None
+FName StationIdForOrder(const UDataTable* StationDefs, int32 Order)
+{
+	if (!StationDefs || Order < 0)
+	{
+		return NAME_None;
+	}
+	for (const FName& Id : StationDefs->GetRowNames())
+	{
+		const FStationDefRow* Def = FindDef(StationDefs, Id);
+		if (Def && Def->Order == Order)
+		{
+			return Id;
+		}
+	}
+	return NAME_None;
+}
+
+// 05-0: 램프 글자색 (꺼짐·모름은 기본색)
+FLinearColor LampTextColor(ELampState Lamp)
+{
+	switch (Lamp)
+	{
+	case ELampState::YellowBlink: return StaleOrange;
+	case ELampState::Green:       return FLinearColor(0.02f, 0.50f, 0.25f, 1.0f);
+	case ELampState::Red:
+	case ELampState::RedBlink:    return FLinearColor(0.80f, 0.05f, 0.10f, 1.0f);
+	default:                      return TextDefault;
+	}
+}
+
 // =====================================================================
 // 정지 지점 정의
 // =====================================================================
@@ -268,6 +299,63 @@ bool UTwinViewLibrary::BuildDetail(
 			UFactoryStateSubsystem::GetOperationLabel(State.Operation),
 			StationColor(State)));
 
+		// 1. 램프 상태
+		FText LampText = Dash;
+
+		switch (State.Lamp)
+		{
+		case ELampState::Off:
+			LampText = LOCTEXT("LampOff", "0 꺼짐");
+			break;
+
+		case ELampState::YellowBlink:
+			LampText = LOCTEXT("LampYellowBlink", "Yb 노랑 깜빡임");
+			break;
+
+		case ELampState::Green:
+			LampText = LOCTEXT("LampGreen", "G 초록");
+			break;
+
+		case ELampState::Red:
+			LampText = LOCTEXT("LampRed", "R 빨강");
+			break;
+
+		case ELampState::RedBlink:
+			LampText = LOCTEXT("LampRedBlink", "Rb 빨강 깜빡임");
+			break;
+
+		default:
+			break;
+		}
+
+		Rows.Add(Row(
+			LOCTEXT("Lamp", "램프"),
+			LampText,
+			LampTextColor(State.Lamp)));
+
+		// 2. 작업 번호
+		Rows.Add(Row(
+			LOCTEXT("JobId", "작업 번호"),
+			NameOrDash(State.JobId)));
+
+		// 3. 상태 지속 시간
+		FText DurationText = Dash;
+
+		if (State.StateSinceSeconds > 0.0)
+		{
+			const double Duration =
+				FPlatformTime::Seconds() - State.StateSinceSeconds;
+
+			DurationText = FText::Format(
+				LOCTEXT("StateDuration", "{0}초째"),
+				FText::AsNumber(
+					FMath::FloorToInt(FMath::Max(0.0, Duration))));
+		}
+
+		Rows.Add(Row(
+			LOCTEXT("Duration", "상태 지속"),
+			DurationText));
+
 		Rows.Add(Row(
 			LOCTEXT("Connection", "연결"),
 			ConnectionLine(State.Connection, State.LastReceivedSeconds),
@@ -290,6 +378,7 @@ bool UTwinViewLibrary::BuildDetail(
 				AgvText = FText::Format(LOCTEXT("AgvHere", "{0} 정차 중"), FText::FromName(Agv.AgvId));
 				break;  // 서 있는 AGV가 우선
 			}
+
 			if (Agv.Motion == EAgvMotion::Moving && Agv.NextStationId == Target.Id)
 			{
 				AgvText = FText::Format(LOCTEXT("AgvComing", "{0} 오는 중"), FText::FromName(Agv.AgvId));
@@ -330,13 +419,64 @@ bool UTwinViewLibrary::BuildDetail(
 			? FText::Format(LOCTEXT("Between", "{0} → {1} 사이"), LastName, NextName)
 			: FText::Format(LOCTEXT("AtStop", "{0} 정지 위치"), LastName)));
 
-		Rows.Add(Row(
-			LOCTEXT("PosSource", "위치 근거"),
-			State.PositionSource == EPositionSource::Estimated
-			? LOCTEXT("Estimated", "추정 (경로 위)")
-			: LOCTEXT("Confirmed", "확인 (정지 지점 RFID)")));
+		Rows.Add(Row(LOCTEXT("Next", "목적지 (to)"), NextName));
 
-		Rows.Add(Row(LOCTEXT("Next", "다음 목적지"), NextName));
+		// wa: 기다리는 자리 번호 → "1 · P1 차체"
+		{
+			const FName WaitStation = StationIdForOrder(StationDefs, State.WaitAt);
+			const FText WaitText = (State.WaitAt < 0)
+				? Dash
+				: FText::Format(LOCTEXT("WaitAt", "{0} · {1}"),
+					FText::AsNumber(State.WaitAt),
+					WaitStation.IsNone() ? Dash : GetStationName(StationDefs, WaitStation));
+			Rows.Add(Row(LOCTEXT("Wait", "대기 위치 (wa)"), WaitText));
+		}
+
+		Rows.Add(Row(
+			LOCTEXT("Mode", "운전"),
+			UFactoryStateSubsystem::GetAgvModeLabel(State.Mode),
+			State.Mode == EAgvMode::Manual ? StaleOrange : TextDefault));
+
+		// 배터리: "4/5칸 · 11.4V". 1칸이면 빨강 + 충전 필요
+		{
+			FText BatteryText = Dash;
+			FLinearColor BatteryColor = TextDefault;
+			if (State.BatteryLevel > 0)
+			{
+				const FText Volt = (State.BatteryVolt > 0.0f)
+					? FText::FromString(FString::Printf(TEXT("%.1fV"), State.BatteryVolt))
+					: Dash;
+				BatteryText = (State.BatteryLevel <= 1)
+					? FText::Format(LOCTEXT("BatteryLow", "1/5칸 · {0} · 충전 필요"), Volt)
+					: FText::Format(LOCTEXT("Battery", "{0}/5칸 · {1}"), FText::AsNumber(State.BatteryLevel), Volt);
+				BatteryColor = (State.BatteryLevel <= 1) ? FLinearColor(0.80f, 0.05f, 0.10f, 1.0f) : TextDefault;
+			}
+			Rows.Add(Row(LOCTEXT("BatteryRow", "배터리"), BatteryText, BatteryColor));
+		}
+
+		// 웹캠 위치: "x 412 · y 233 mm · 87°" / 위치 확인 안 됨 / 수신 안 됨
+		{
+			FAgvPose Pose;
+			FText PoseText = NoData;
+			FLinearColor PoseColor = OfflineGray;
+			if (Store->GetAgvPose(Target.Id, Pose))
+			{
+				const FText Coord = FText::FromString(FString::Printf(
+					TEXT("x %.0f · y %.0f mm · %.0f°"), Pose.XMm, Pose.YMm, Pose.YawDeg));
+				if (UFactoryStateSubsystem::IsPoseLost(Pose))
+				{
+					PoseText = FText::Format(LOCTEXT("PoseLost", "위치 확인 안 됨 (마지막 {0})"), Coord);
+					PoseColor = StaleOrange;
+				}
+				else
+				{
+					PoseText = Coord;
+					PoseColor = TextDefault;
+				}
+			}
+			Rows.Add(Row(LOCTEXT("Pose", "웹캠 위치"), PoseText, PoseColor));
+		}
+
 		Rows.Add(Row(LOCTEXT("Carrier", "적재 차체"), NameOrDash(State.CarrierBodyId)));
 
 		Rows.Add(Row(
@@ -349,6 +489,7 @@ bool UTwinViewLibrary::BuildDetail(
 			UFactoryStateSubsystem::GetSourceLabel(State.Source)));
 		return true;
 	}
+
 
 	// ----- 차체: FBodyState가 생기면 채움 -----
 	default:
