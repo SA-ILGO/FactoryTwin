@@ -34,12 +34,35 @@ static FAutoConsoleCommandWithWorldAndArgs GTwinPoseCommand(
 
 namespace
 {
+	// 실습 06: 둘 중 나쁜 쪽 (Online < Stale < Offline)
+	EDataFreshness WorseOf(EDataFreshness A, EDataFreshness B)
+	{
+		return static_cast<uint8>(A) >= static_cast<uint8>(B) ? A : B;
+	}
+
+	// 실습 06: 받은 순간의 수신 시각과 연결.
+	// - ReportedSeconds > 0 이면 공급자가 알려 준 수신 시각(서버 last_age_s)을 쓴다. 아니면 지금
+	// - 연결 = 공급자가 알려 준 link(SourceLink)와 "받은 지 몇 초" 중 나쁜 쪽
+	//   (서버가 "P4에서 5초째 못 받음"이라고 알려 주면 받자마자 STALE. 0.5초마다 Online↔Stale로 깜빡이지 않음)
+	// Mock은 SourceLink = Online, ReportedSeconds = 0 이라 실습 05와 같다 (늘 Online)
+	EDataFreshness ConnectionOnReceive(EDataFreshness SourceLink, double ReportedSeconds, double& OutReceivedSeconds)
+	{
+		const double Now = FPlatformTime::Seconds();
+		OutReceivedSeconds = (ReportedSeconds > 0.0) ? ReportedSeconds : Now;
+
+		const double Age = Now - OutReceivedSeconds;
+		const EDataFreshness ByAge =
+			(Age >= UFactoryStateSubsystem::OfflineAfterSeconds) ? EDataFreshness::Offline :
+			(Age >= UFactoryStateSubsystem::StaleAfterSeconds) ? EDataFreshness::Stale :
+			EDataFreshness::Online;
+		return WorseOf(SourceLink, ByAge);
+	}
+
 	// Works for both FStationState and FAgvState
 	template <typename TState>
-	void MarkReceived(TState& State)
+	void MarkReceived(TState& State, double ReportedSeconds = 0.0)
 	{
-		State.LastReceivedSeconds = FPlatformTime::Seconds();
-		State.Connection = EDataFreshness::Online;
+		State.Connection = ConnectionOnReceive(State.SourceLink, ReportedSeconds, State.LastReceivedSeconds);
 	}
 }
 
@@ -84,6 +107,7 @@ void UFactoryStateSubsystem::ApplyStationUpdate(const FStationState& Update)
 	Stored.JobId = Update.JobId;
 	Stored.BodyId = Update.BodyId;
 	Stored.Source = Update.Source;
+	Stored.SourceLink = Update.SourceLink; // 실습 06
 
 	// 상태가 된 시각: 보낸 쪽이 알려 주면 그 값, 아니면 상태가 바뀐 순간을 저장소가 적음
 	if (Update.StateSinceSeconds > 0.0)
@@ -95,7 +119,7 @@ void UFactoryStateSubsystem::ApplyStationUpdate(const FStationState& Update)
 		Stored.StateSinceSeconds = FPlatformTime::Seconds();
 	}
 
-	MarkReceived(Stored); // 마지막 수신 시간 기록
+	MarkReceived(Stored, Update.LastReceivedSeconds); // 마지막 수신 시간 기록 (실습 06: 서버가 알려 주면 그 값)
 
 	if (bSame)
 	{
@@ -117,10 +141,11 @@ void UFactoryStateSubsystem::ReceiveHeartbeat(FName StationId)
 		return;
 	}
 
-	const bool bWasOnline = (Stored->Connection == EDataFreshness::Online);
+	// 실습 06: "Online이었나" 대신 "연결이 바뀌었나"로 봄 (SourceLink가 Offline이면 하트비트로 살아나지 않음)
+	const EDataFreshness Before = Stored->Connection;
 	MarkReceived(*Stored);
 
-	if (!bWasOnline)
+	if (Stored->Connection != Before)
 	{
 		const FStationState Snapshot = *Stored;
 		OnStationChanged.Broadcast(Snapshot);
@@ -164,7 +189,8 @@ void UFactoryStateSubsystem::ApplyAgvUpdate(const FAgvState& Update)
 	Stored.PositionSource = Update.PositionSource;
 	Stored.CarrierBodyId = Update.CarrierBodyId;
 	Stored.Source = Update.Source;
-	MarkReceived(Stored);
+	Stored.SourceLink = Update.SourceLink; // 실습 06
+	MarkReceived(Stored, Update.LastReceivedSeconds);
 
 	if (bSame)
 	{
@@ -185,10 +211,10 @@ void UFactoryStateSubsystem::ReceiveAgvHeartbeat(FName AgvId)
 		return;
 	}
 
-	const bool bWasOnline = (Stored->Connection == EDataFreshness::Online);
+	const EDataFreshness Before = Stored->Connection; // 실습 06
 	MarkReceived(*Stored);
 
-	if (!bWasOnline)
+	if (Stored->Connection != Before)
 	{
 		const FAgvState Snapshot = *Stored;
 		OnAgvChanged.Broadcast(Snapshot);
@@ -277,7 +303,8 @@ bool UFactoryStateSubsystem::CheckFreshness(float DeltaTime)
 	for (TPair<FName, FStationState>& Pair : Stations)
 	{
 		FStationState& State = Pair.Value;
-		const EDataFreshness Next = ConnectionForAge(Now - State.LastReceivedSeconds);
+		// 실습 06: 공급자가 알려 준 연결과 "받은 지 몇 초" 중 나쁜 쪽
+		const EDataFreshness Next = WorseOf(State.SourceLink, ConnectionForAge(Now - State.LastReceivedSeconds));
 
 		if (Next != State.Connection)
 		{
@@ -290,7 +317,7 @@ bool UFactoryStateSubsystem::CheckFreshness(float DeltaTime)
 	for (TPair<FName, FAgvState>& Pair : Agvs)
 	{
 		FAgvState& State = Pair.Value;
-		const EDataFreshness Next = ConnectionForAge(Now - State.LastReceivedSeconds);
+		const EDataFreshness Next = WorseOf(State.SourceLink, ConnectionForAge(Now - State.LastReceivedSeconds));
 
 		if (Next != State.Connection)
 		{
@@ -488,7 +515,8 @@ double UFactoryStateSubsystem::GetLatestReceivedSeconds() const
 //  - LastReceivedSeconds: 메시지마다 바뀜. 화면의 "n초 전"은 1초 타이머가 따로 그림
 //  - StateSinceSeconds: Operation이 같으면 같은 상태 (상태 지속은 1초 타이머가 그림)
 //  - Connection: 들어오는 값(Next)에는 늘 기본값(Offline)이 들어 있으므로 비교하면 안 됨.
-//    대신 "이전이 Online이었는지"를 본다. 받으면 Online이 되므로, 이전이 Stale·Offline이면 방송해야 함
+//    실습 06: 받은 뒤의 연결(ConnectionOnReceive)을 미리 계산해 "이전 연결이 그것과 같은지"를 본다.
+//    Mock은 늘 Online이 되므로 실습 05의 "이전이 Online이었는지"와 같다
 bool UFactoryStateSubsystem::IsSameStationForView(const FStationState& Next) const
 {
 	if (!UTwinPerfSubsystem::IsUiOptimized())
@@ -502,7 +530,8 @@ bool UFactoryStateSubsystem::IsSameStationForView(const FStationState& Next) con
 		return false; // 처음 받은 값은 꼭 방송
 	}
 
-	return Prev->Connection == EDataFreshness::Online
+	double Unused = 0.0;
+	return Prev->Connection == ConnectionOnReceive(Next.SourceLink, Next.LastReceivedSeconds, Unused)
 		&& Prev->Operation == Next.Operation
 		&& Prev->Lamp == Next.Lamp
 		&& Prev->JobId == Next.JobId
@@ -526,7 +555,8 @@ bool UFactoryStateSubsystem::IsSameAgvForView(const FAgvState& Next) const
 		return false;
 	}
 
-	return Prev->Connection == EDataFreshness::Online
+	double Unused = 0.0;
+	return Prev->Connection == ConnectionOnReceive(Next.SourceLink, Next.LastReceivedSeconds, Unused)
 		&& Prev->Motion == Next.Motion
 		&& Prev->LastStationId == Next.LastStationId
 		&& Prev->NextStationId == Next.NextStationId

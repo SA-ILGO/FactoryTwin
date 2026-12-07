@@ -95,6 +95,11 @@ struct FStationState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
 	double StateSinceSeconds = 0.0;
 
+	// 실습 06: 데이터 공급자가 알려 준 연결 (v0.2 link, Pi5가 판정). Mock은 늘 Online.
+	// 저장소는 이 값과 "받은 지 몇 초"를 함께 보고 둘 중 나쁜 쪽을 Connection으로 둔다
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	EDataFreshness SourceLink = EDataFreshness::Online;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
 	EDataFreshness Connection = EDataFreshness::Offline;
 
@@ -146,6 +151,11 @@ struct FAgvState
 	EDataSource Source = EDataSource::Simulated;
 
 	// Set by the store, not by data sources
+	// 실습 06: 데이터 공급자가 알려 준 연결 (v0.2 link, Pi5가 판정). Mock은 늘 Online.
+	// 저장소는 이 값과 "받은 지 몇 초"를 함께 보고 둘 중 나쁜 쪽을 Connection으로 둔다
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	EDataFreshness SourceLink = EDataFreshness::Online;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
 	EDataFreshness Connection = EDataFreshness::Offline;
 

@@ -1,0 +1,32 @@
+### 언리얼이 부르는 곳
+GET http://127.0.0.1:8080/state
+
+### 지금 조작 상태
+GET http://127.0.0.1:8080/fake/status
+
+### P4 alive 끊기 (3초 뒤 언리얼 STALE, 6초 뒤 link 0 → OFFLINE)
+POST http://127.0.0.1:8080/fake/cut/P4
+
+### P4 다시 잇기
+DELETE http://127.0.0.1:8080/fake/cut/P4
+
+### P2를 FAULT로 고정 (한 번 더 보내도 시각은 그대로 → 언리얼 '건너뜀'만 늘어남)
+POST http://127.0.0.1:8080/fake/force/P2?st=FAULT
+
+### P2 고정 풀기
+DELETE http://127.0.0.1:8080/fake/force/P2
+
+### 시나리오 멈춤 / 다시
+POST http://127.0.0.1:8080/fake/pause
+
+###
+POST http://127.0.0.1:8080/fake/resume
+
+### 응답을 1.5초 늦춤 (언리얼 타임아웃 1초 → 2초 뒤 노란 띠). 0이면 정상
+POST http://127.0.0.1:8080/fake/slow?seconds=1.5
+
+###
+POST http://127.0.0.1:8080/fake/slow?seconds=0
+
+### 처음 상태로
+POST http://127.0.0.1:8080/fake/reset

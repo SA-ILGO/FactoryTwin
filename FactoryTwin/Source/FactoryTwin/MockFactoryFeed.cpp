@@ -6,6 +6,7 @@
 #include "TimerManager.h"
 #include "FactoryMap.h"
 #include "FactoryStateSubsystem.h"
+#include "FactoryApiSubsystem.h"
 AMockFactoryFeed::AMockFactoryFeed()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -21,6 +22,18 @@ UFactoryStateSubsystem* AMockFactoryFeed::GetStore() const
 void AMockFactoryFeed::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 실습 06: 서버(/state)에서 받는 중이면 Mock은 쉰다. 두 곳이 같은 저장소에 쓰면 값이 섞임
+	if (const UFactoryApiSubsystem* Api = UFactoryApiSubsystem::Get(this))
+	{
+		if (Api->IsEnabled())
+		{
+			bAutoScenario = false;
+			UE_LOG(LogTemp, Display, TEXT("[Mock] 서버 모드라 쉽니다 (DefaultGame.ini bEnabled=False면 다시 동작)"));
+			return;
+		}
+	}
+
 	Map = Cast<AFactoryMap>(UGameplayStatics::GetActorOfClass(this, AFactoryMap::StaticClass()));
 	// 첫 상태: 모든 공정 IDLE, AGV는 LOAD에 서 있음
 	for (const FName& Id : StationIds)
