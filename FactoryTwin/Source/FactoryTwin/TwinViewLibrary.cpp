@@ -6,8 +6,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "FactoryStateSubsystem.h"
 #include "AgvActor.h"
+#include "TwinPerfSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "TwinView"
+
+DECLARE_CYCLE_STAT(TEXT("BuildDetail"), STAT_TwinBuildDetail, STATGROUP_Twin);
 
 // =====================================================================
 // 이 파일 안에서만 쓰는 도우미 (익명 namespace)
@@ -266,6 +269,7 @@ bool UTwinViewLibrary::BuildDetail(
 	FText& Subtitle,
 	TArray<FTwinDetailRow>& Rows)
 {
+	SCOPE_CYCLE_COUNTER(STAT_TwinBuildDetail);
 	Rows.Reset();
 
 	if (!Target.IsSet())
@@ -495,7 +499,7 @@ bool UTwinViewLibrary::BuildDetail(
 	default:
 		Title = FText::FromName(Target.Id);
 		Subtitle = LOCTEXT("BodySub", "차체");
-		Rows.Add(Row(LOCTEXT("BodyInfo", "정보"), LOCTEXT("BodyLater", "차체 이력은 다음 실습에서")));
+		Rows.Add(Row(LOCTEXT("BodyInfo", "정보"), LOCTEXT("BodyLater", "차체 이력은 다음에")));
 		return true;
 	}
 }
@@ -534,6 +538,38 @@ FText UTwinViewLibrary::GetClockText()
 FLinearColor UTwinViewLibrary::GetSelectionColor()
 {
 	return FLinearColor(0.015f, 0.028f, 0.11f, 1.0f); // 진한 남색 (#20305F)
+}
+
+void UTwinViewLibrary::GetAgvMarkerForStation(const UObject* WorldContextObject, FName StationId,
+	FText& Text, bool& bVisible, bool& bHere)
+{
+	Text = FText::GetEmpty();
+	bVisible = false;
+	bHere = false;
+
+	const UFactoryStateSubsystem* Store = GetStore(WorldContextObject);
+	if (!Store)
+	{
+		return;
+	}
+
+	for (const FAgvState& Agv : Store->GetAllAgvs())
+	{
+		// v0.2 mv: 이동/정지 두 가지 (Docking 없음). 정지면 at(LastStationId), 이동이면 to(NextStationId)
+		const bool bMoving = Agv.Motion == EAgvMotion::Moving;
+		if (!bMoving && Agv.LastStationId == StationId)
+		{
+			Text = FText::Format(LOCTEXT("MarkHere", "▲ {0}"), FText::FromName(Agv.AgvId));
+			bVisible = true;
+			bHere = true;
+			return; // 서 있는 AGV가 우선
+		}
+		if (bMoving && Agv.NextStationId == StationId)
+		{
+			Text = FText::Format(LOCTEXT("MarkComing", "→ {0}"), FText::FromName(Agv.AgvId));
+			bVisible = true;
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -67,4 +67,9 @@ public:
 	// 선택 표시용 진한 남색
 	UFUNCTION(BlueprintPure, Category = "Twin|View")
 	static FLinearColor GetSelectionColor();
+
+	// 스트립 칸에 쓰는 AGV 표시. 정차 중이면 "▲ AGV-001"(bHere), 오는 중이면 "→ AGV-001"
+	UFUNCTION(BlueprintCallable, Category = "Twin|View", meta = (WorldContext = "WorldContextObject"))
+	static void GetAgvMarkerForStation(const UObject* WorldContextObject, FName StationId,
+		FText& Text, bool& bVisible, bool& bHere);
 };

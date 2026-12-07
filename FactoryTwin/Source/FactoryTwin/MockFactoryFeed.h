@@ -7,7 +7,7 @@
 class USceneComponent;
 class UFactoryStateSubsystem;
 class AFactoryMap;
-// 가짜 데이터 공급자. 실습 03: AGV 한 대가 차체 하나를 싣고 제공 맵을 한 바퀴 돈다.
+// 가짜 데이터 공급자. AGV 한 대가 차체 하나를 싣고 제공 맵을 한 바퀴 돈다.
 // 나중에 WebSocket 클라이언트가 이 자리를 대신한다.
 UCLASS(BlueprintType)
 class FACTORYTWIN_API AMockFactoryFeed : public AActor

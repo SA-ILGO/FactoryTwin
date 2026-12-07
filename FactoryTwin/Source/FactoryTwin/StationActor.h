@@ -11,9 +11,10 @@ class USceneComponent;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class USelectionRingComponent;
+class UWidgetComponent;
 
 // 공정 장비 하나. 저장소의 상태를 읽어 상태 LED 색으로 보여 준다.
-// 실습 03: 블렌더 공정 모델(기둥·LED·팔 등)을 ModelRoot 아래에 붙인다.
+// 블렌더 공정 모델(기둥·LED·팔 등)을 ModelRoot 아래에 붙인다.
 UCLASS()
 class FACTORYTWIN_API AStationActor : public AActor
 {
@@ -59,6 +60,14 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Station")
 	TObjectPtr<USelectionRingComponent> SelectionRing;
+
+	// 기둥 위에 뜨는 상태 배지 (화면 공간 위젯 "P2 · WORK")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Station")
+	TObjectPtr<UWidgetComponent> Badge;
+
+	// 배지를 기둥 모델 꼭대기에서 얼마나 띄울지 (배치도 cm). 묻히거나 너무 뜨면 이 값만 고친다
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station")
+	float BadgeGapCm = 3.0f;
 
 private:
 	UPROPERTY(Transient)

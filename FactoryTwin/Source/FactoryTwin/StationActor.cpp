@@ -10,6 +10,9 @@
 #include "Kismet/GameplayStatics.h" 
 #include "FactoryMap.h"
 #include "SelectionRingComponent.h"
+#include "TimerManager.h"
+#include "Components/WidgetComponent.h"
+#include "TwinBadgeWidget.h"
 
 AStationActor::AStationActor()
 {
@@ -35,6 +38,14 @@ AStationActor::AStationActor()
 	SelectionRing = CreateDefaultSubobject<USelectionRingComponent>(TEXT("SelectionRing"));
 	SelectionRing->SetupAttachment(SceneRoot);
 	SelectionRing->RingRadius = 17.0f * FactoryModel::MapToWorld;
+
+	// 상태 배지. 화면 공간이라 카메라를 늘 바라보고 글자 크기가 그대로. 3D 클릭을 막지 않음
+	Badge = CreateDefaultSubobject<UWidgetComponent>(TEXT("Badge"));
+	Badge->SetupAttachment(SceneRoot);
+	Badge->SetWidgetSpace(EWidgetSpace::Screen);
+	Badge->SetDrawSize(FVector2D(132.0f, 26.0f));
+	Badge->SetPivot(FVector2D(0.5f, 1.0f)); // 아래 가운데가 기둥 꼭대기에 오게
+	Badge->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void AStationActor::OnConstruction(const FTransform& Transform)
@@ -95,6 +106,9 @@ void AStationActor::BeginPlay()
 
 	ApplyVisual();
 
+	// 05-0에서 빠진 줄: 깜빡이는 램프(Yb·Rb)용 타이머. 깜빡이지 않는 램프면 아무것도 하지 않음
+	GetWorldTimerManager().SetTimer(BlinkTimer, this, &AStationActor::ToggleBlink, 0.5f, true);
+
 	// 선택 고리를 이 공정의 정지 지점 바닥에 두고, 선택 상태에 연결
 	if (const AFactoryMap* Map = Cast<AFactoryMap>(UGameplayStatics::GetActorOfClass(this,
 		AFactoryMap::StaticClass())))
@@ -105,10 +119,31 @@ void AStationActor::BeginPlay()
 		}
 	}
 	SelectionRing->Bind(ESelectionKind::Station, StationId);
+
+	// 배지를 기둥 모델(BodyMesh) 꼭대기 위에 두고, 이 공정의 ID를 알려 줌.
+	// 모델 기준점이 매트 중앙이라 액터 위치가 아니라 모델의 경계 상자로 자리를 잡는다
+	if (BodyMesh->GetStaticMesh())
+	{
+		const FBoxSphereBounds Bounds = BodyMesh->Bounds;
+		Badge->SetWorldLocation(FVector(
+			Bounds.Origin.X,
+			Bounds.Origin.Y,
+			Bounds.Origin.Z + Bounds.BoxExtent.Z + BadgeGapCm * FactoryModel::MapToWorld));
+	}
+	else
+	{
+		Badge->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f * FactoryModel::MapToWorld));
+	}
+	Badge->InitWidget();
+	if (UTwinBadgeWidget* BadgeWidget = Cast<UTwinBadgeWidget>(Badge->GetUserWidgetObject()))
+	{
+		BadgeWidget->BindStation(StationId);
+	}
 }
 
 void AStationActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(BlinkTimer); // 05-0에서 빠진 줄
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (UFactoryStateSubsystem* Store = GameInstance->GetSubsystem<UFactoryStateSubsystem>())

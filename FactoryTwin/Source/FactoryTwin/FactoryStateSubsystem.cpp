@@ -2,6 +2,7 @@
 
 
 #include "FactoryStateSubsystem.h"
+#include "TwinPerfSubsystem.h"
 
 // 05-0: 웹캠 없이 위치 경로를 시험하는 콘솔 명령 (Play 중 ` 키)
 // twin.pose 412 233 87 → AGV-001, ok:1
@@ -69,6 +70,10 @@ void UFactoryStateSubsystem::ApplyStationUpdate(const FStationState& Update)
 		return;
 	}
 
+	// 저장하기 전에 이전 값과 비교 (저장은 늘 함: 받은 시각 때문)
+	const bool bSame = IsSameStationForView(Update);
+	UTwinPerfSubsystem::TwinCount(this, bSame ? ETwinPerfCounter::StoreSkipped : ETwinPerfCounter::StoreBroadcast);
+
 	const bool bIsNew = !Stations.Contains(Update.StationId);
 	FStationState& Stored = Stations.FindOrAdd(Update.StationId);
 	const bool bOperationChanged = bIsNew || Stored.Operation != Update.Operation;
@@ -92,9 +97,15 @@ void UFactoryStateSubsystem::ApplyStationUpdate(const FStationState& Update)
 
 	MarkReceived(Stored); // 마지막 수신 시간 기록
 
+	if (bSame)
+	{
+		return; // 화면에 보이는 값이 같으면 방송하지 않음
+	}
+
 	// 안전하게 브로드캐스트
 	const FStationState Snapshot = Stored;
-	OnStationChanged.Broadcast(Snapshot); 
+	OnStationChanged.Broadcast(Snapshot);
+	OnStationIdChanged.Broadcast(Snapshot.StationId);
 }
 
 void UFactoryStateSubsystem::ReceiveHeartbeat(FName StationId)
@@ -113,6 +124,7 @@ void UFactoryStateSubsystem::ReceiveHeartbeat(FName StationId)
 	{
 		const FStationState Snapshot = *Stored;
 		OnStationChanged.Broadcast(Snapshot);
+		OnStationIdChanged.Broadcast(StationId); 
 	}
 }
 
@@ -136,6 +148,10 @@ void UFactoryStateSubsystem::ApplyAgvUpdate(const FAgvState& Update)
 		return;
 	}
 
+	// 저장하기 전에 이전 값과 비교
+	const bool bSame = IsSameAgvForView(Update);
+	UTwinPerfSubsystem::TwinCount(this, bSame ? ETwinPerfCounter::StoreSkipped : ETwinPerfCounter::StoreBroadcast);
+
 	FAgvState& Stored = Agvs.FindOrAdd(Update.AgvId);
 	Stored.AgvId = Update.AgvId;
 	Stored.Motion = Update.Motion;
@@ -150,8 +166,14 @@ void UFactoryStateSubsystem::ApplyAgvUpdate(const FAgvState& Update)
 	Stored.Source = Update.Source;
 	MarkReceived(Stored);
 
+	if (bSame)
+	{
+		return;
+	}
+
 	const FAgvState Snapshot = Stored;
 	OnAgvChanged.Broadcast(Snapshot);
+	OnAgvIdChanged.Broadcast(Snapshot.AgvId);
 }
 
 void UFactoryStateSubsystem::ReceiveAgvHeartbeat(FName AgvId)
@@ -170,6 +192,7 @@ void UFactoryStateSubsystem::ReceiveAgvHeartbeat(FName AgvId)
 	{
 		const FAgvState Snapshot = *Stored;
 		OnAgvChanged.Broadcast(Snapshot);
+		OnAgvIdChanged.Broadcast(AgvId); 
 	}
 }
 
@@ -279,11 +302,13 @@ bool UFactoryStateSubsystem::CheckFreshness(float DeltaTime)
 	for (const FStationState& State : ChangedStations)
 	{
 		OnStationChanged.Broadcast(State);
+		OnStationIdChanged.Broadcast(State.StationId); // 빠뜨리면 STALE·OFFLINE이 새 위젯에 안 보임
 	}
 
 	for (const FAgvState& State : ChangedAgvs)
 	{
 		OnAgvChanged.Broadcast(State);
+		OnAgvIdChanged.Broadcast(State.AgvId); 
 	}
 
 	return true; // keep ticking
@@ -457,4 +482,57 @@ double UFactoryStateSubsystem::GetLatestReceivedSeconds() const
 		Latest = FMath::Max(Latest, Pair.Value.LastReceivedSeconds);
 	}
 	return Latest;
+}
+
+// 비교하지 않는 것
+//  - LastReceivedSeconds: 메시지마다 바뀜. 화면의 "n초 전"은 1초 타이머가 따로 그림
+//  - StateSinceSeconds: Operation이 같으면 같은 상태 (상태 지속은 1초 타이머가 그림)
+//  - Connection: 들어오는 값(Next)에는 늘 기본값(Offline)이 들어 있으므로 비교하면 안 됨.
+//    대신 "이전이 Online이었는지"를 본다. 받으면 Online이 되므로, 이전이 Stale·Offline이면 방송해야 함
+bool UFactoryStateSubsystem::IsSameStationForView(const FStationState& Next) const
+{
+	if (!UTwinPerfSubsystem::IsUiOptimized())
+	{
+		return false; // 늘 방송
+	}
+
+	const FStationState* Prev = Stations.Find(Next.StationId);
+	if (!Prev)
+	{
+		return false; // 처음 받은 값은 꼭 방송
+	}
+
+	return Prev->Connection == EDataFreshness::Online
+		&& Prev->Operation == Next.Operation
+		&& Prev->Lamp == Next.Lamp
+		&& Prev->JobId == Next.JobId
+		&& Prev->BodyId == Next.BodyId
+		&& Prev->Source == Next.Source
+		&& (Next.StateSinceSeconds <= 0.0 || FMath::IsNearlyEqual(Prev->StateSinceSeconds, Next.StateSinceSeconds, 0.5));
+}
+
+// 웹캠 위치(FAgvPose)는 여기서 다루지 않는다 (OnAgvPoseChanged로 따로 감).
+// BatteryVolt는 0.1V씩 출렁이므로 비교하지 않고 칸(BatteryLevel)만 본다.
+bool UFactoryStateSubsystem::IsSameAgvForView(const FAgvState& Next) const
+{
+	if (!UTwinPerfSubsystem::IsUiOptimized())
+	{
+		return false;
+	}
+
+	const FAgvState* Prev = Agvs.Find(Next.AgvId);
+	if (!Prev)
+	{
+		return false;
+	}
+
+	return Prev->Connection == EDataFreshness::Online
+		&& Prev->Motion == Next.Motion
+		&& Prev->LastStationId == Next.LastStationId
+		&& Prev->NextStationId == Next.NextStationId
+		&& Prev->WaitAt == Next.WaitAt
+		&& Prev->Mode == Next.Mode
+		&& Prev->BatteryLevel == Next.BatteryLevel
+		&& Prev->CarrierBodyId == Next.CarrierBodyId
+		&& Prev->Source == Next.Source;
 }

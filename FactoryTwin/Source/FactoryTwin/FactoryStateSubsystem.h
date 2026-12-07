@@ -11,6 +11,8 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnStationChanged, const FStationState&, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvChanged, const FAgvState&, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvPoseChanged, const FAgvPose&, State);
+// 어느 대상이 바뀌었는지 ID만 알리는 방송
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEntityIdChanged, FName, Id);
 
 /**
  * 
@@ -50,6 +52,14 @@ class FACTORYTWIN_API UFactoryStateSubsystem : public UGameInstanceSubsystem
 
 		UPROPERTY(BlueprintAssignable, Category = "Factory|AGV")
 		FOnAgvChanged OnAgvChanged;
+
+		// 바뀐 대상의 ID만 알린다. 새 위젯(스트립·배지·상세)은 이것을 듣고 자기 ID인지 비교한다.
+		// 기존 OnStationChanged·OnAgvChanged는 그대로 둔다 (목록 줄, 3D 액터가 계속 씀)
+		UPROPERTY(BlueprintAssignable, Category = "Factory")
+		FOnEntityIdChanged OnStationIdChanged;
+
+		UPROPERTY(BlueprintAssignable, Category = "Factory|AGV")
+		FOnEntityIdChanged OnAgvIdChanged;
 
 		// ---- AGV 웹캠 위치 ----
 		// 트윈 중계 프로그램(UDP)이 10Hz로 넣는다. ok:0이면 위치는 마지막 값 그대로 둔다
@@ -119,5 +129,9 @@ private:
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	bool CheckFreshness(float DeltaTime);
+
+	// 화면에 보이는 값이 이전과 같은지 (같으면 저장만 하고 방송하지 않음)
+	bool IsSameStationForView(const FStationState& Next) const;
+	bool IsSameAgvForView(const FAgvState& Next) const;
 	static EDataFreshness ConnectionForAge(double AgeSeconds);
 };
