@@ -26,6 +26,9 @@ enum class EAgvCameraMode : uint8
 
 // 경로 위의 AGV 한 대. 저장소를 읽기만 하고, 도착을 스스로 정하지 않는다.
 // 외형은 JETANK 스켈레탈 모델(AGV_JETANK). 액터의 +X = 진행 방향, +Y = 오른쪽(고리 바깥쪽).
+// 실습 07: 웹캠 위치(OnAgvPoseChanged)를 한 번이라도 받으면 "웹캠 모드"가 된다.
+//   그때부터 정지 지점 사이 추정(Spline)을 끄고, 웹캠이 잰 자리로 보간 이동만 한다.
+//   마커가 안 보이면(ok:0) 마지막으로 본 자리에 서 있고, 1초 뒤 상세 패널에 "위치 확인 안 됨".
 UCLASS()
 class FACTORYTWIN_API AAgvActor : public AActor
 {
@@ -62,6 +65,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "AGV")
 	FAgvState GetViewState() const { return ViewState; }
+
+	// 실습 07: 웹캠 위치를 따라갈 때 보간 속도. 클수록 빨리 붙고, 작을수록 부드럽다 (10Hz 사이를 메움)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AGV|Camera", meta = (ClampMin = "1.0"))
+	float PoseFollowSpeed = 10.0f;
+
+	// 실습 07: 이보다 적게 움직인 웹캠 값은 무시 (mm). 서 있을 때 마커 떨림으로 AGV가 꿈틀대지 않게
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AGV|Camera", meta = (ClampMin = "0.0"))
+	float PoseDeadbandMm = 3.0f;
+
+	// 실습 07: 웹캠 위치로 그리는 중인지 (한 번이라도 pose를 받았으면 true)
+	UFUNCTION(BlueprintPure, Category = "AGV")
+	bool IsCameraMode() const { return bCameraMode; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -104,8 +119,20 @@ private:
 	// -1 = 아직 정하지 않음, 0 = 서 있음, 1 = 이동 중
 	int8 AnimState = -1;
 
+	// 실습 07: 웹캠 모드
+	bool bCameraMode = false;
+	FVector PoseTargetLocation = FVector::ZeroVector;
+	FRotator PoseTargetRotation = FRotator::ZeroRotator;
+	FVector2D LastPoseMm = FVector2D::ZeroVector; // 마지막으로 받아들인 웹캠 값 (떨림 거르기용)
+	float LastPoseYawDeg = 0.0f;
+
 	UFUNCTION()
 	void HandleAgvChanged(const FAgvState& NewState);
+
+	UFUNCTION()
+	void HandleAgvPoseChanged(const FAgvPose& Pose);
+
+	void TickCameraMode(float DeltaSeconds);
 
 	void ApplyState(bool bSnap);
 	void ApplyTransform(float DeltaSeconds, bool bSnap);

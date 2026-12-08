@@ -56,6 +56,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Map")
 	FName FindNearestStop(FVector WorldLocation, float MaxDistance) const;
 
+	// 실습 07: 배치도 좌표(cm, BuildPath의 AddPoint와 같은 좌표) → 월드 좌표 (경로 높이).
+	// 웹캠 위치를 3D에 놓을 때 씀. 맵 액터를 옮기거나 돌려도 함께 맞춰짐
+	UFUNCTION(BlueprintPure, Category = "Map")
+	FVector LayoutToWorld(FVector2D LayoutCm) const;
+
+	// 실습 07: 월드 좌표 → 배치도 좌표(cm). twin.bridge.stops 가 정지 지점의 mm를 계산할 때 씀
+	UFUNCTION(BlueprintPure, Category = "Map")
+	FVector2D WorldToLayout(FVector WorldLocation) const;
+
+	// 실습 07: 배치도 위의 방향(도) → 월드 yaw (맵 액터의 회전을 더함)
+	UFUNCTION(BlueprintPure, Category = "Map")
+	float LayoutYawToWorldYaw(float LayoutYawDeg) const;
+
 protected:
 	virtual void BeginPlay() override;
 
