@@ -11,7 +11,8 @@ public class FactoryTwin : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG" });
 
 		// 실습 06: Spring /state 받기 (HTTP) · 응답 읽기 (Json)
-		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "Json" });
+		// 실습 07: 중계 UDP 받기 (Sockets · Networking)
+		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "Json", "Sockets", "Networking" });
 
 		// Uncomment if you are using Slate UI
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
