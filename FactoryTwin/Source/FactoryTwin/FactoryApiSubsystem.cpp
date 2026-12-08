@@ -11,6 +11,7 @@
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "FactoryStateSubsystem.h"
+#include "TwinBridgeSubsystem.h"
 
 // ---------------- /state 글자 → 언리얼 값 ----------------
 namespace
@@ -315,7 +316,7 @@ void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TShared
 	const double Now = FPlatformTime::Seconds();
 
 	// 저장된 값에서 시작. /state는 어디 있는지·움직이는지만 준다.
-	// wa·mode·배터리는 수요일 UDP pose가 채우므로 여기서는 건드리지 않는다 (서로 덮어쓰지 않게)
+	// wa·mode·배터리는 UDP pose가 채우므로 여기서는 건드리지 않는다 (서로 덮어쓰지 않게)
 	FAgvState Update;
 	Store.GetAgvState(Id, Update);
 	Update.AgvId = Id;
@@ -325,6 +326,18 @@ void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TShared
 	{
 		Update.LastStationId = At;
 	}
+
+	// 실습 07: 중계가 살아 있고 pose를 받고 있으면 움직임·목적지·연결은 pose(5Hz)가 주인이다.
+	// /state(2Hz)는 at(마지막 정지 지점)만 넣고 나머지는 저장된 값 그대로 둔다.
+	// (둘 다 넣으면 출발·도착 순간에 두 값이 엇갈려 MOVING ↔ STOPPED가 한 번 더 방송됨)
+	const UTwinBridgeSubsystem* Bridge = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTwinBridgeSubsystem>() : nullptr;
+	if (Bridge && Bridge->IsAgvLiveFromRelay(Id))
+	{
+		Update.Source = EDataSource::Observed;
+		Store.ApplyAgvUpdate(Update); // LastReceivedSeconds는 저장된 값(마지막 pose) 그대로
+		return;
+	}
+
 	const FName To = GetNameField(Json, TEXT("to"));
 	if (!To.IsNone())
 	{

@@ -5,6 +5,7 @@
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "FactoryStateSubsystem.h"
+#include "TwinBridgeSubsystem.h"
 #include "AgvActor.h"
 #include "TwinPerfSubsystem.h"
 
@@ -458,8 +459,14 @@ bool UTwinViewLibrary::BuildDetail(
 			Rows.Add(Row(LOCTEXT("BatteryRow", "배터리"), BatteryText, BatteryColor));
 		}
 
-		// 웹캠 위치: "x 412 · y 233 mm · 87°" / 위치 확인 안 됨 / 수신 안 됨
+		// 웹캠 위치: "x 412 · y 233 mm · 87°" / 위치 확인 안 됨 / 중계 끊김 / 웹캠 꺼짐 / 수신 안 됨
 		{
+			// 실습 07: 중계 상태를 함께 본다 (왜 위치를 모르는지 알려 주려고)
+			const UTwinBridgeSubsystem* Bridge = UTwinBridgeSubsystem::Get(WorldContextObject);
+			const bool bBridgeOn = Bridge && Bridge->IsEnabled();
+			const bool bRelayLost = bBridgeOn && Bridge->IsRelayLost();
+			const bool bCameraOff = bBridgeOn && !bRelayLost && !Bridge->IsRelayCameraOk();
+
 			FAgvPose Pose;
 			FText PoseText = NoData;
 			FLinearColor PoseColor = OfflineGray;
@@ -467,7 +474,17 @@ bool UTwinViewLibrary::BuildDetail(
 			{
 				const FText Coord = FText::FromString(FString::Printf(
 					TEXT("x %.0f · y %.0f mm · %.0f°"), Pose.XMm, Pose.YMm, Pose.YawDeg));
-				if (UFactoryStateSubsystem::IsPoseLost(Pose))
+				if (bRelayLost && Bridge->HasEverReceived())
+				{
+					PoseText = FText::Format(LOCTEXT("PoseRelayLost", "중계 끊김 (마지막 {0})"), Coord);
+					PoseColor = StaleOrange;
+				}
+				else if (bCameraOff)
+				{
+					PoseText = FText::Format(LOCTEXT("PoseCamOff", "웹캠 꺼짐 (마지막 {0})"), Coord);
+					PoseColor = StaleOrange;
+				}
+				else if (UFactoryStateSubsystem::IsPoseLost(Pose))
 				{
 					PoseText = FText::Format(LOCTEXT("PoseLost", "위치 확인 안 됨 (마지막 {0})"), Coord);
 					PoseColor = StaleOrange;
@@ -477,6 +494,13 @@ bool UTwinViewLibrary::BuildDetail(
 					PoseText = Coord;
 					PoseColor = TextDefault;
 				}
+			}
+			else if (bBridgeOn)
+			{
+				// 아직 한 번도 못 받음: 중계를 기다리는 중인지, 중계는 오는데 웹캠 값만 없는지
+				PoseText = bRelayLost
+					? FText::Format(LOCTEXT("PoseWaitRelay", "중계 기다리는 중 · UDP {0}"), FText::FromString(FString::FromInt(Bridge->ListenPort)))
+					: LOCTEXT("PoseNoCam", "중계 연결 · 웹캠 값 없음");
 			}
 			Rows.Add(Row(LOCTEXT("Pose", "웹캠 위치"), PoseText, PoseColor));
 		}
