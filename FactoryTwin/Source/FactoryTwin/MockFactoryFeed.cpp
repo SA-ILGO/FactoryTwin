@@ -7,6 +7,17 @@
 #include "FactoryMap.h"
 #include "FactoryStateSubsystem.h"
 #include "FactoryApiSubsystem.h"
+#include "TwinBridgeSubsystem.h"
+
+namespace
+{
+	// 실습 07: 중계가 이 AGV의 값을 넣고 있으면 Mock은 AGV를 보내지 않는다 (공정 시나리오는 계속)
+	bool IsAgvFromRelay(const UObject* Context, FName AgvId)
+	{
+		const UTwinBridgeSubsystem* Bridge = UTwinBridgeSubsystem::Get(Context);
+		return Bridge && Bridge->IsAgvLiveFromRelay(AgvId);
+	}
+}
 AMockFactoryFeed::AMockFactoryFeed()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -118,6 +129,10 @@ void AMockFactoryFeed::SendAgv(EAgvMotion Motion, int32 LastIndex, int32 NextSto
 	{
 		return;
 	}
+	if (IsAgvFromRelay(this, AgvId))
+	{
+		return; // 실습 07: AGV 값은 중계(pose)가 넣는 중
+	}
 	FAgvState Update;
 	Update.AgvId = AgvId;
 	Update.Motion = Motion;
@@ -152,7 +167,10 @@ void AMockFactoryFeed::SendHeartbeats()
 			Store->ReceiveHeartbeat(Id);
 		}
 	}
-	Store->ReceiveAgvHeartbeat(AgvId);
+	if (!IsAgvFromRelay(this, AgvId))
+	{
+		Store->ReceiveAgvHeartbeat(AgvId); // 실습 07: 중계가 넣는 중이면 AGV 연결은 pose가 정함
+	}
 }
 void AMockFactoryFeed::Schedule(float Seconds)
 {

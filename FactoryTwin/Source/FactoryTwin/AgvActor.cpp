@@ -12,6 +12,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "FactoryMap.h"
 #include "FactoryStateSubsystem.h"
+#include "TwinBridgeSubsystem.h"
 #include "SelectionRingComponent.h"
 
 // Sets default values
@@ -100,10 +101,26 @@ void AAgvActor::BeginPlay()
 			{
 				ViewState = Existing;
 			}
+
+			// 실습 07: 웹캠 위치. 10Hz라 일반 방송(OnAgvChanged)과 따로 온다
+			Store->OnAgvPoseChanged.AddDynamic(this, &AAgvActor::HandleAgvPoseChanged);
 		}
 	}
 
 	ApplyState(true); 
+
+	// 실습 07: 이미 받은 웹캠 위치가 있으면 그 자리에서 시작 (다시 Play했을 때)
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UFactoryStateSubsystem* Store = GameInstance->GetSubsystem<UFactoryStateSubsystem>())
+		{
+			FAgvPose ExistingPose;
+			if (Store->GetAgvPose(AgvId, ExistingPose))
+			{
+				HandleAgvPoseChanged(ExistingPose);
+			}
+		}
+	}
 
 	SelectionRing->Bind(ESelectionKind::Agv, AgvId);
 }
@@ -115,6 +132,7 @@ void AAgvActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (UFactoryStateSubsystem* Store = GameInstance->GetSubsystem<UFactoryStateSubsystem>())
 		{
 			Store->OnAgvChanged.RemoveDynamic(this, &AAgvActor::HandleAgvChanged);
+			Store->OnAgvPoseChanged.RemoveDynamic(this, &AAgvActor::HandleAgvPoseChanged);
 		}
 	}
 	Super::EndPlay(EndPlayReason);
@@ -134,7 +152,8 @@ void AAgvActor::ApplyState(bool bSnap)
 {
 	UpdateBodyModel();
 
-	if (!Map)
+	// 실습 07: 웹캠 모드에서는 위치를 웹캠만 정한다 (정지 지점 사이 추정을 하지 않음)
+	if (!Map || bCameraMode)
 	{
 		return;
 	}
@@ -165,6 +184,12 @@ void AAgvActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (bCameraMode)
+	{
+		TickCameraMode(DeltaSeconds); // 실습 07
+		return;
+	}
+
 	if (!Map || !bHasTarget)
 	{
 		SetAnimMoving(false);
@@ -186,6 +211,69 @@ void AAgvActor::Tick(float DeltaSeconds)
 
 	SetAnimMoving(bMovingNow);
 	ApplyTransform(DeltaSeconds, false);
+}
+
+// ---------------- 실습 07: 웹캠 모드 ----------------
+
+void AAgvActor::HandleAgvPoseChanged(const FAgvPose& Pose)
+{
+	// ok:0(못 봄)은 위치를 바꾸지 않는다. 마지막으로 본 자리가 그대로 목표
+	if (Pose.AgvId != AgvId || !Pose.bValid || !Map)
+	{
+		return;
+	}
+
+	const UTwinBridgeSubsystem* Bridge = UTwinBridgeSubsystem::Get(this);
+	if (!Bridge)
+	{
+		return;
+	}
+
+	// 떨림 거르기: 3mm · 1도 안쪽으로만 바뀐 값은 무시 (첫 값은 늘 받음)
+	const FVector2D Mm(Pose.XMm, Pose.YMm);
+	if (bCameraMode
+		&& FVector2D::Distance(Mm, LastPoseMm) < PoseDeadbandMm
+		&& FMath::Abs(FMath::FindDeltaAngleDegrees(LastPoseYawDeg, Pose.YawDeg)) < 1.0f)
+	{
+		return;
+	}
+	LastPoseMm = Mm;
+	LastPoseYawDeg = Pose.YawDeg;
+
+	// 웹캠 맵 mm → 배치도 cm (Bridge 설정) → 월드 (FactoryMap)
+	PoseTargetLocation = Map->LayoutToWorld(Bridge->MapMmToLayoutCm(Pose.XMm, Pose.YMm));
+	PoseTargetRotation = FRotator(0.0f, Map->LayoutYawToWorldYaw(Bridge->MapYawToLayoutYaw(Pose.YawDeg)), 0.0f);
+
+	if (!bCameraMode)
+	{
+		// 처음 받은 순간: 추정을 끄고 그 자리로 바로 옮김
+		bCameraMode = true;
+		bHasTarget = false;
+		SetActorLocationAndRotation(PoseTargetLocation, PoseTargetRotation);
+		UE_LOG(LogTemp, Display, TEXT("%s: 웹캠 위치 모드 (정지 지점 사이 추정을 끔)"), *GetName());
+	}
+}
+
+void AAgvActor::TickCameraMode(float DeltaSeconds)
+{
+	// 목표(마지막으로 본 자리)로 부드럽게 붙는다. 못 보는 동안에도 목표가 그대로라 그 자리에 선다
+	const FVector Current = GetActorLocation();
+	const FVector Next = FMath::VInterpTo(Current, PoseTargetLocation, DeltaSeconds, PoseFollowSpeed);
+	const FRotator Rotation = FMath::RInterpTo(GetActorRotation(), PoseTargetRotation, DeltaSeconds, PoseFollowSpeed);
+	SetActorLocationAndRotation(Next, Rotation);
+
+	// 바퀴 애니메이션: 화면에서 실제로 움직이고 있을 때만 (목표까지 0.5cm 넘게 남음)
+	bool bPoseLost = true;
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (const UFactoryStateSubsystem* Store = GameInstance->GetSubsystem<UFactoryStateSubsystem>())
+		{
+			FAgvPose Pose;
+			bPoseLost = !Store->GetAgvPose(AgvId, Pose) || UFactoryStateSubsystem::IsPoseLost(Pose);
+		}
+	}
+	const float MovingThreshold = 0.5f * FactoryModel::MapToWorld;
+	SetAnimMoving(!bPoseLost && FVector::Dist2D(Next, PoseTargetLocation) > MovingThreshold);
 }
 
 void AAgvActor::ApplyTransform(float DeltaSeconds, bool bSnap)

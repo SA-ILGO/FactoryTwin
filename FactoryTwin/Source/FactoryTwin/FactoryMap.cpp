@@ -172,6 +172,26 @@ FVector AFactoryMap::GetStopLocation(FName StationId) const
 	return FVector::ZeroVector;
 }
 
+FVector AFactoryMap::LayoutToWorld(FVector2D LayoutCm) const
+{
+	// BuildPath의 AddPoint와 같은 계산 (배치도 cm × MapToWorld, 경로 높이) 뒤에 액터 위치·회전을 입힘
+	const float K = FactoryModel::MapToWorld;
+	const FVector Local(LayoutCm.X * K, LayoutCm.Y * K, PathHeight);
+	return GetActorTransform().TransformPosition(Local);
+}
+
+FVector2D AFactoryMap::WorldToLayout(FVector WorldLocation) const
+{
+	const float K = FactoryModel::MapToWorld;
+	const FVector Local = GetActorTransform().InverseTransformPosition(WorldLocation);
+	return FVector2D(Local.X / K, Local.Y / K);
+}
+
+float AFactoryMap::LayoutYawToWorldYaw(float LayoutYawDeg) const
+{
+	return GetActorRotation().Yaw + LayoutYawDeg;
+}
+
 FName AFactoryMap::FindNearestStop(FVector WorldLocation, float MaxDistance) const
 {
 	FName Best = NAME_None;
