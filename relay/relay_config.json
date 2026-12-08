@@ -1,0 +1,28 @@
+{
+  "camera_index": "http://127.0.0.1:8090/video",
+  "frame_size": [
+    1280,
+    720
+  ],
+  "map_size_mm": [
+    1000,
+    1000
+  ],
+  "mat_corners_px": null,
+  "map_rotation": -270,
+  "mat_min_value": 150,
+  "mat_max_saturation": 70,
+  "agv_max_value": 70,
+  "line_width_mm": 25,
+  "agv_min_size_mm": 90,
+  "agv_max_size_mm": 400,
+  "heading_window_s": 0.5,
+  "heading_min_move_mm": 15,
+  "camera_height_mm": 0,
+  "agv_top_height_mm": 0,
+  "camera_foot_mm": null,
+  "udp_host": "127.0.0.1",
+  "udp_port_out": 47800,
+  "rate_hz": 10,
+  "show_window": true
+}
