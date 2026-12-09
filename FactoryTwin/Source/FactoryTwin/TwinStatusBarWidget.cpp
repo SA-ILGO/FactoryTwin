@@ -6,6 +6,10 @@
 #include "TimerManager.h"
 #include "FactoryApiSubsystem.h"
 #include "TwinViewLibrary.h"
+#include "Components/Border.h"
+#include "TwinBridgeSubsystem.h"
+#include "TwinAlarmSubsystem.h"
+#include "TwinPalette.h"
 
 #define LOCTEXT_NAMESPACE "TwinStatusBar"
 
@@ -25,6 +29,10 @@ void UTwinStatusBarWidget::NativeConstruct()
 	{
 		Api->OnServerLostChanged.AddUniqueDynamic(this, &UTwinStatusBarWidget::HandleServerLostChanged);
 	}
+	if (UTwinAlarmSubsystem* Alarms = UTwinAlarmSubsystem::Get(this))
+	{
+		Alarms->OnAlarmsChanged.AddUniqueDynamic(this, &UTwinStatusBarWidget::HandleAlarmsChanged);
+	}
 
 	if (UWorld* World = GetWorld())
 	{
@@ -40,6 +48,10 @@ void UTwinStatusBarWidget::NativeDestruct()
 	if (UFactoryApiSubsystem* Api = UFactoryApiSubsystem::Get(this))
 	{
 		Api->OnServerLostChanged.RemoveDynamic(this, &UTwinStatusBarWidget::HandleServerLostChanged);
+	}
+	if (UTwinAlarmSubsystem* Alarms = UTwinAlarmSubsystem::Get(this))
+	{
+		Alarms->OnAlarmsChanged.RemoveDynamic(this, &UTwinStatusBarWidget::HandleAlarmsChanged);
 	}
 	if (UWorld* World = GetWorld())
 	{
@@ -73,6 +85,8 @@ void UTwinStatusBarWidget::RefreshAll()
 	}
 
 	RefreshLink();
+	RefreshRelay();
+	RefreshAlarm();
 }
 
 void UTwinStatusBarWidget::RefreshLink()
@@ -115,6 +129,77 @@ void UTwinStatusBarWidget::HandleServerLostChanged(bool bLost)
 void UTwinStatusBarWidget::HandleTick1s()
 {
 	RefreshAll();
+}
+
+// ---------------- 실습 08 ----------------
+
+void UTwinStatusBarWidget::RefreshRelay()
+{
+	if (!TxtRelay)
+	{
+		return;
+	}
+	const UTwinBridgeSubsystem* Bridge = UTwinBridgeSubsystem::Get(this);
+	FText Text;
+	FLinearColor Color = TwinPalette::LinkIdle();
+
+	if (!Bridge || !Bridge->IsEnabled())
+	{
+		Text = LOCTEXT("RelayOff", "중계 꺼짐");
+	}
+	else if (!Bridge->HasEverReceived())
+	{
+		Text = LOCTEXT("RelayWaiting", "중계 기다리는 중");
+	}
+	else if (Bridge->IsRelayLost())
+	{
+		Text = LOCTEXT("RelayLost", "중계 끊김");
+		Color = TwinPalette::LinkWarn();
+	}
+	else if (!Bridge->IsRelayCameraOk())
+	{
+		Text = LOCTEXT("CamOff", "웹캠 꺼짐");
+		Color = TwinPalette::LinkWarn();
+	}
+	else
+	{
+		Text = LOCTEXT("RelayOk", "중계 받는 중");
+		Color = TwinPalette::LinkOk();
+	}
+	TxtRelay->SetText(Text);
+	TxtRelay->SetColorAndOpacity(FSlateColor(Color));
+}
+
+void UTwinStatusBarWidget::RefreshAlarm()
+{
+	if (!TxtAlarm)
+	{
+		return;
+	}
+	int32 Active = 0;
+	int32 Unseen = 0;
+	if (const UTwinAlarmSubsystem* Alarms = UTwinAlarmSubsystem::Get(this))
+	{
+		Alarms->GetAlarmCounts(Active, Unseen);
+	}
+
+	TxtAlarm->SetText(Active > 0
+		? FText::Format(LOCTEXT("AlarmCount", "▲ 알림 {0}"), Active)
+		: LOCTEXT("AlarmNone", "알림 없음"));
+
+	if (AlarmBadge)
+	{
+		// 현장 이상 '발생'(아무도 안 봄)이 있으면 빨강, 그 밖의 활성 알림은 주황, 없으면 투명
+		const FLinearColor Badge = Unseen > 0 ? TwinPalette::ErrorBar()
+			: Active > 0 ? TwinPalette::WarnBar()
+			: FLinearColor::Transparent;
+		AlarmBadge->SetBrushColor(Badge);
+	}
+}
+
+void UTwinStatusBarWidget::HandleAlarmsChanged()
+{
+	RefreshAlarm(); // 알림이 생기는 순간 바로
 }
 
 #undef LOCTEXT_NAMESPACE

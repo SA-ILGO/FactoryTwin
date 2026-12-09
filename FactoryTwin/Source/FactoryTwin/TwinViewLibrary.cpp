@@ -519,12 +519,55 @@ bool UTwinViewLibrary::BuildDetail(
 	}
 
 
-	// ----- 차체: FBodyState가 생기면 채움 -----
-	default:
+	// ----- 차체 (실습 08: /state bodies) -----
+	case ESelectionKind::Body:
+	{
 		Title = FText::FromName(Target.Id);
 		Subtitle = LOCTEXT("BodySub", "차체");
-		Rows.Add(Row(LOCTEXT("BodyInfo", "정보"), LOCTEXT("BodyLater", "차체 이력은 다음에")));
+
+		FBodyState Body;
+		if (!Store || !Store->GetBodyState(Target.Id, Body))
+		{
+			Rows.Add(Row(LOCTEXT("BodyState", "차체 상태"), NoData, OfflineGray));
+			return true;
+		}
+
+		FText StateText;
+		FLinearColor StateColor;
+		bool bOutline = false;
+		FText Ignored;
+		GetBodyRowView(WorldContextObject, StationDefs, Target.Id, Ignored, StateText, StateColor, bOutline);
+		Rows.Add(Row(LOCTEXT("BodyState", "차체 상태"), UFactoryStateSubsystem::GetBodyStateLabel(Body.State), StateColor));
+
+		// "3 / 6 · 마지막 완료 P2 차체"
+		int32 Step = 0;
+		int32 Total = 0;
+		GetBodyProgress(StationDefs, Body, Step, Total);
+		Rows.Add(Row(LOCTEXT("BodyStep", "진행"),
+			Body.LastDoneStationId.IsNone()
+				? FText::Format(LOCTEXT("BodyStepNone", "{0} / {1} · 아직 끝낸 공정 없음"), Step, Total)
+				: FText::Format(LOCTEXT("BodyStepDone", "{0} / {1} · 마지막 완료 {2}"), Step, Total,
+					GetStationName(StationDefs, Body.LastDoneStationId))));
+
+		bool bAtStation = false;
+		const FName Where = FindBodyLocation(WorldContextObject, StationDefs, Target.Id, bAtStation);
+		Rows.Add(Row(LOCTEXT("BodyWhere", "지금 위치"),
+			Where.IsNone() ? Dash
+			: bAtStation ? GetStationName(StationDefs, Where)
+			: FText::Format(LOCTEXT("BodyOnAgv", "{0} 위"), FText::FromName(Where))));
+
+		const FText ResultText =
+			Body.Result == EInspectionResult::Ok ? LOCTEXT("ResOk", "OK 합격") :
+			Body.Result == EInspectionResult::Ng ? LOCTEXT("ResNg", "NG 불합격") : Dash;
+		Rows.Add(Row(LOCTEXT("BodyResult", "검사 결과"), ResultText));
+		Rows.Add(Row(LOCTEXT("BodyRx", "마지막 수신"), FormatAge(Body.LastReceivedSeconds)));
 		return true;
+	}
+
+	default:
+		Title = FText::GetEmpty();
+		Subtitle = FText::GetEmpty();
+		return false;
 	}
 }
 
@@ -562,6 +605,133 @@ FText UTwinViewLibrary::GetClockText()
 FLinearColor UTwinViewLibrary::GetSelectionColor()
 {
 	return FLinearColor(0.015f, 0.028f, 0.11f, 1.0f); // 진한 남색 (#20305F)
+}
+
+// =====================================================================
+// 실습 08: 알림 · 이벤트 · 차체
+// =====================================================================
+
+FText UTwinViewLibrary::GetEntityName(const UDataTable* StationDefs, FName EntityId)
+{
+	if (EntityId == TEXT("SERVER")) { return LOCTEXT("EntServer", "서버"); }
+	if (EntityId == TEXT("RELAY"))  { return LOCTEXT("EntRelay", "중계"); }
+	if (FindDef(StationDefs, EntityId))
+	{
+		return GetStationName(StationDefs, EntityId);
+	}
+	return NameOrDash(EntityId);
+}
+
+bool UTwinViewLibrary::SelectEntity(const UObject* WorldContextObject, FName EntityId)
+{
+	const UFactoryStateSubsystem* Store = GetStore(WorldContextObject);
+	const UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
+	USelectionSubsystem* Selection = GameInstance ? GameInstance->GetSubsystem<USelectionSubsystem>() : nullptr;
+	if (!Store || !Selection || EntityId.IsNone())
+	{
+		return false;
+	}
+
+	FStationState Station;
+	FAgvState Agv;
+	FBodyState Body;
+	if (Store->GetStationState(EntityId, Station)) { Selection->SelectStation(EntityId); return true; }
+	if (Store->GetAgvState(EntityId, Agv))         { Selection->SelectAgv(EntityId);     return true; }
+	if (Store->GetBodyState(EntityId, Body))       { Selection->SelectBody(EntityId);    return true; }
+	return false; // SERVER · RELAY 처럼 고를 대상이 없는 것
+}
+
+void UTwinViewLibrary::GetBodyProgress(const UDataTable* StationDefs, const FBodyState& Body, int32& Step, int32& Total)
+{
+	Total = StationDefs ? StationDefs->GetRowNames().Num() : 6;
+	const FStationDefRow* Def = FindDef(StationDefs, Body.LastDoneStationId);
+	Step = Def ? FMath::Clamp(Def->Order + 1, 0, Total) : 0;
+}
+
+FName UTwinViewLibrary::FindBodyLocation(const UObject* WorldContextObject, const UDataTable* StationDefs, FName BodyId, bool& bAtStation)
+{
+	bAtStation = false;
+	const UFactoryStateSubsystem* Store = GetStore(WorldContextObject);
+	if (!Store || BodyId.IsNone())
+	{
+		return NAME_None;
+	}
+
+	// 정지 지점이 "지금 이 차체로 일한다"고 하면 그곳 (작업·대기·완료 중)
+	for (const FName& StationId : GetStationIdsInOrder(StationDefs))
+	{
+		FStationState State;
+		if (Store->GetStationState(StationId, State) && State.BodyId == BodyId)
+		{
+			bAtStation = true;
+			return StationId;
+		}
+	}
+	// 아니면 실린 AGV
+	for (const FAgvState& Agv : Store->GetAllAgvs())
+	{
+		if (Agv.CarrierBodyId == BodyId)
+		{
+			return Agv.AgvId;
+		}
+	}
+	return NAME_None;
+}
+
+void UTwinViewLibrary::GetBodyRowView(const UObject* WorldContextObject, const UDataTable* StationDefs, FName BodyId,
+	FText& Title, FText& StateText, FLinearColor& StateColor, bool& bOutline)
+{
+	Title = NameOrDash(BodyId);
+	bOutline = false;
+
+	FBodyState Body;
+	const UFactoryStateSubsystem* Store = GetStore(WorldContextObject);
+	if (!Store || !Store->GetBodyState(BodyId, Body))
+	{
+		StateText = LOCTEXT("NoData", "수신 안 됨");
+		StateColor = OfflineGray;
+		return;
+	}
+
+	// 검사 결과가 있으면 결과가 먼저 (NG는 빨강 대신 진한 외곽선: 장비 오류와 구분)
+	if (Body.Result == EInspectionResult::Ng)
+	{
+		StateText = LOCTEXT("BodyNg", "NG");
+		StateColor = TextDefault;
+		bOutline = true;
+		return;
+	}
+
+	if (Body.State == TEXT("RUN"))
+	{
+		// "P2 · 3/6" (어디 있는지 모르면 "3/6")
+		int32 Step = 0;
+		int32 Total = 0;
+		GetBodyProgress(StationDefs, Body, Step, Total);
+		bool bAtStation = false;
+		const FName Where = FindBodyLocation(WorldContextObject, StationDefs, BodyId, bAtStation);
+		const FText Progress = FText::Format(LOCTEXT("BodyProgress", "{0}/{1}"), Step, Total);
+		StateText = bAtStation
+			? FText::Format(LOCTEXT("BodyRunAt", "{0} · {1}"), FText::FromName(Where), Progress)
+			: Progress;
+		StateColor = AgvMoving; // 진행 = 파랑 (WORK와 같은 계열)
+		return;
+	}
+
+	if (Body.Result == EInspectionResult::Ok)
+	{
+		StateText = LOCTEXT("BodyOk", "OK");
+		StateColor = FLinearColor(0.02f, 0.50f, 0.25f, 1.0f);
+		return;
+	}
+
+	StateText = UFactoryStateSubsystem::GetBodyStateLabel(Body.State);
+	StateColor = (Body.State == TEXT("HOLD") || Body.State == TEXT("STOP")) ? StaleOrange : AgvStopped;
+}
+
+FText UTwinViewLibrary::FormatClock(const FDateTime& Time)
+{
+	return FText::FromString(Time.ToString(TEXT("%H:%M:%S")));
 }
 
 void UTwinViewLibrary::GetAgvMarkerForStation(const UObject* WorldContextObject, FName StationId,

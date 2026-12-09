@@ -120,14 +120,18 @@ void AStationActor::BeginPlay()
 	}
 	SelectionRing->Bind(ESelectionKind::Station, StationId);
 
-	// 배지를 기둥 모델(BodyMesh) 꼭대기 위에 두고, 이 공정의 ID를 알려 줌.
-	// 모델 기준점이 매트 중앙이라 액터 위치가 아니라 모델의 경계 상자로 자리를 잡는다
+	// 배지를 기둥 꼭대기 위에 두고, 이 공정의 ID를 알려 줌.
+	// 모델 기준점이 매트 중앙이라 액터 위치가 아니라 모델의 경계 상자로 자리를 잡는다.
+	// 실습 08: 가로 위치는 상태등(LampMesh, 기둥 꼭대기)에 맞춘다. 전에는 기둥+팔 전체 상자의 가운데라
+	// ㄱ자 팔 중간에 떠서 옆 설비를 가렸고, 그 배지를 누르면 엉뚱한 설비가 골라졌다
 	if (BodyMesh->GetStaticMesh())
 	{
 		const FBoxSphereBounds Bounds = BodyMesh->Bounds;
+		const FBoxSphereBounds Anchor = LampMesh->GetStaticMesh() ? LampMesh->Bounds : Bounds;
+		const FVector2D Offset = BadgeOffsetCm * FactoryModel::MapToWorld;
 		Badge->SetWorldLocation(FVector(
-			Bounds.Origin.X,
-			Bounds.Origin.Y,
+			Anchor.Origin.X + Offset.X,
+			Anchor.Origin.Y + Offset.Y,
 			Bounds.Origin.Z + Bounds.BoxExtent.Z + BadgeGapCm * FactoryModel::MapToWorld));
 	}
 	else

@@ -201,6 +201,121 @@ struct FAgvPose
 	double LastValidSeconds = 0.0;
 };
 
+// ---------------------------------------------------------------------
+// 실습 08: 차체 · 알림 · 이벤트
+// ---------------------------------------------------------------------
+
+// 검사 결과 (/state bodies.result). None = 아직 검사 전이거나 null
+UENUM(BlueprintType)
+enum class EInspectionResult : uint8
+{
+	None	UMETA(DisplayName = "-"),
+	Ok		UMETA(DisplayName = "OK"),
+	Ng		UMETA(DisplayName = "NG")
+};
+
+// 차체 하나 (/state bodies 한 줄). 저장소가 /state 목록 그대로 들고 있는다
+USTRUCT(BlueprintType)
+struct FBodyState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	FName BodyId;
+
+	// 서버 글자 그대로 (RUN 진행 · STOP 멈춤 · DONE 완료 · HOLD 보류). 빈 글자 = 모름
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	FString State;
+
+	// last_done: 마지막으로 끝낸 정지 지점. None = 아직 없음
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	FName LastDoneStationId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Factory")
+	EInspectionResult Result = EInspectionResult::None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Factory")
+	double LastReceivedSeconds = 0.0;
+};
+
+// 알림 단계. 현장 이상은 /state faults.stage 그대로, 트윈 알림은 Raised ↔ Cleared만 씀
+UENUM(BlueprintType)
+enum class EAlarmStage : uint8
+{
+	Raised	UMETA(DisplayName = "발생"),
+	Seen	UMETA(DisplayName = "봤다"),
+	Cleared	UMETA(DisplayName = "해제")
+};
+
+// 누가 판정한 알림인가
+UENUM(BlueprintType)
+enum class EAlarmOrigin : uint8
+{
+	Field	UMETA(DisplayName = "현장"),	// /state faults (Pi5가 판정. 코드 E/F/C)
+	Twin	UMETA(DisplayName = "트윈")	// 트윈이 스스로 판정 (서버·중계·공정 끊김, 위치 확인 안 됨, 배터리)
+};
+
+// 아래 알림 줄 하나
+USTRUCT(BlueprintType)
+struct FTwinAlarm
+{
+	GENERATED_BODY()
+
+	// 같은 알림을 찾는 열쇠. 현장 "F-{run}-{seq}", 트윈 "T-SERVER", "T-LINK-P4" …
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FString Key;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	EAlarmOrigin Origin = EAlarmOrigin::Twin;
+
+	// 현장 코드 (F02, E20 …) 또는 트윈 코드 (T-SERVER …)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FName Code;
+
+	// 대상 (P2, AGV-001, SERVER, RELAY)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FName EntityId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FName BodyId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	EAlarmStage Stage = EAlarmStage::Raised;
+
+	// 시험으로 낸 이상 (faults.test = 1) → '시험' 딱지
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	bool bTest = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FText Message;
+
+	// 트윈이 처음 받은(판정한) 시각. 화면에는 이 PC 시계로 "14:02:27"
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FDateTime RaisedAt;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FDateTime UpdatedAt;
+};
+
+// 최근 이벤트 한 줄. 서버 이벤트 흐름이 없으므로 트윈이 저장소 변화를 보고 만든다
+USTRUCT(BlueprintType)
+struct FTwinEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FDateTime At;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FName EntityId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	FText Text;
+
+	// 지연·끊김·이상이면 true → 주황 글자
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Twin")
+	bool bWarning = false;
+};
 
 namespace FactoryModel
 {

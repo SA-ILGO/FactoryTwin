@@ -16,7 +16,7 @@ public final class StateDtos {
             List<StationDto> stations,
             AgvDto agv,
             List<BodyDto> bodies,
-            List<Object> faults,
+            List<FaultDto> faults,
             List<Object> devices) {
     }
 
@@ -42,8 +42,18 @@ public final class StateDtos {
 
     public record BodyDto(
             String id,
-            String state,
-            String last_done,
-            String result) {
+            String state,       // RUN 진행 / DONE 완료 (HOLD·STOP은 실제 서버에서)
+            String last_done,   // 마지막으로 끝낸 정지 지점. 아직 없으면 null
+            String result) {    // 검사 OK / NG. 검사 전이면 null
+    }
+
+    // 실습 08: 이상 한 줄 (v0.2: 회차·발생 순번, 코드 E/F/C, 공정, 차체, 단계 발생·봤다·해제, 시험 여부)
+    public record FaultDto(
+            int seq,
+            String code,        // F02, E20 …
+            String at,          // 공정 (P2) 또는 AGV-001
+            String body,
+            String stage,       // RAISED / SEEN / CLEARED
+            int test) {         // 1 = 시험으로 낸 이상
     }
 }

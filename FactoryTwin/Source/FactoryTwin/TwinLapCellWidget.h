@@ -26,6 +26,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Twin")
 	FName GetStationId() const { return StationId; }
 
+	// 실습 08: 경과 시간처럼 시간이 흐르는 줄만 다시 쓴다 (스트립이 1초마다 부름)
+	void RefreshTime();
+
 protected:
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -47,6 +50,10 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> TxtAgv;    // "▲ AGV-001" / "→ AGV-001"
+
+	// 실습 08 (없어도 됨): 칸 셋째 줄. "BODY-003 · 02:14" / "데이터 지연 · 4.0초 전" / "직전 BODY-002 NG"
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtSub;
 
 private:
 	FName StationId;

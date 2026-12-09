@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Engine/HitResult.h"
+class APlayerController;
+
 #include "SelectionSubsystem.generated.h"
 
 UENUM(BlueprintType)
@@ -56,11 +58,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Selection")
 	void SelectAgv(FName AgvId);
 
+	// 실습 08: 차체 목록 줄을 누를 때
+	UFUNCTION(BlueprintCallable, Category = "Selection")
+	void SelectBody(FName BodyId);
+
 	UFUNCTION(BlueprintCallable, Category = "Selection")
 	void ClearSelection();
 
 	UFUNCTION(BlueprintCallable, Category = "Selection")
 	void SelectFromHit(const FHitResult& Hit);
+
+	// 실습 08: 마우스 아래를 '실제 모양(복잡한 충돌)'으로 찾아 고른다.
+	// BP_DTController의 GetHitResultUnderCursorByChannel + SelectFromHit 두 노드를 이 노드 하나로 바꾼다.
+	// 맞은 것이 있으면 true. 콘솔 twin.select.log 1 이면 무엇을 맞혔는지 Output Log에 적는다
+	UFUNCTION(BlueprintCallable, Category = "Selection")
+	bool SelectUnderCursor(APlayerController* PlayerController);
 	
 	UFUNCTION(BlueprintPure, Category = "Selection")
 	FSelectionTarget GetSelection() const { return Current; }

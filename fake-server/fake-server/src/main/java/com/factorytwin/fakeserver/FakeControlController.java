@@ -19,6 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 //   POST   /fake/pause · /fake/resume
 //   POST   /fake/slow?seconds=1.5  응답 늦추기 (0이면 정상)
 //   POST   /fake/reset             처음 상태로
+//   POST   /fake/fault?code=F02&at=P2[&test=1]   이상 발생 (실습 08)
+//   POST   /fake/fault/1?stage=SEEN              단계 바꾸기 (RAISED · SEEN · CLEARED)
+//   DELETE /fake/faults                          이상 목록 비우기
 //   GET    /fake/status            지금 조작 상태
 @RestController
 @RequestMapping("/fake")
@@ -75,6 +78,27 @@ public class FakeControlController {
     @PostMapping("/reset")
     public Map<String, Object> reset() {
         scenario.reset();
+        return scenario.status();
+    }
+
+    @PostMapping("/fault")
+    public Map<String, Object> fault(@RequestParam("code") String code, @RequestParam("at") String at,
+                                     @RequestParam(value = "test", defaultValue = "0") int test) {
+        int seq = scenario.raiseFault(code, at, test != 0);
+        Map<String, Object> m = scenario.status();
+        m.put("raised_seq", seq);
+        return m;
+    }
+
+    @PostMapping("/fault/{seq}")
+    public Map<String, Object> faultStage(@PathVariable("seq") int seq, @RequestParam("stage") String stage) {
+        scenario.setFaultStage(seq, stage);
+        return scenario.status();
+    }
+
+    @DeleteMapping("/faults")
+    public Map<String, Object> clearFaults() {
+        scenario.clearFaults();
         return scenario.status();
     }
 

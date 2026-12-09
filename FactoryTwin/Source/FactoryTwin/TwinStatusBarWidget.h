@@ -7,6 +7,7 @@
 #include "TwinStatusBarWidget.generated.h"
 
 class UTextBlock;
+class UBorder;
 
 // 실습 06: 위쪽 상태바. WBP_StatusBar의 새 부모 클래스.
 // 실습 04의 블루프린트 1초 타이머를 C++로 옮기고, 데이터가 어디서 오는지(MOCK / SERVER)와
@@ -33,6 +34,16 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> TxtClock;         // "14:02:31 KST"
 
+	// ---- 실습 08 (없어도 빌드됨. WBP에 같은 이름으로 넣으면 채워짐) ----
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtRelay;         // "중계 받는 중" / "중계 끊김" / "웹캠 꺼짐" / "중계 꺼짐"
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtAlarm;         // "▲ 알림 2" / "알림 없음" (실습 04에서 디자이너 값으로 둔 것)
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> AlarmBadge;          // TxtAlarm을 감싼 배지. 활성 알림이 있으면 주황, 현장 이상 '발생'이 있으면 빨강
+
 private:
 	FTimerHandle TickHandle;
 
@@ -44,4 +55,10 @@ private:
 
 	UFUNCTION()
 	void HandleTick1s();
+
+	void RefreshRelay();
+	void RefreshAlarm();
+
+	UFUNCTION()
+	void HandleAlarmsChanged();
 };

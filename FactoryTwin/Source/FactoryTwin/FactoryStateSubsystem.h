@@ -13,6 +13,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvChanged, const FAgvState&, Sta
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAgvPoseChanged, const FAgvPose&, State);
 // 어느 대상이 바뀌었는지 ID만 알리는 방송
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEntityIdChanged, FName, Id);
+// 실습 08: 차체 목록에 들어오거나 빠진 차체가 있을 때 (목록을 다시 만들 때만)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBodyListChanged);
 
 /**
  * 
@@ -76,6 +78,28 @@ class FACTORYTWIN_API UFactoryStateSubsystem : public UGameInstanceSubsystem
 		UPROPERTY(BlueprintAssignable, Category = "Factory|AGV")
 		FOnAgvPoseChanged OnAgvPoseChanged;
 
+		// ---- 차체 (실습 08) ----
+		// /state bodies 목록을 통째로 넣는다. 바뀐 차체만 OnBodyIdChanged, 목록이 바뀌면 OnBodyListChanged
+		UFUNCTION(BlueprintCallable, Category = "Factory|Body")
+		void SyncBodies(const TArray<FBodyState>& InBodies);
+
+		UFUNCTION(BlueprintCallable, Category = "Factory|Body")
+		bool GetBodyState(FName BodyId, FBodyState& OutState) const;
+
+		// 서버가 보낸 순서 그대로 (보통 오래된 것 → 최근)
+		UFUNCTION(BlueprintPure, Category = "Factory|Body")
+		TArray<FBodyState> GetAllBodies() const;
+
+		UPROPERTY(BlueprintAssignable, Category = "Factory|Body")
+		FOnEntityIdChanged OnBodyIdChanged;
+
+		UPROPERTY(BlueprintAssignable, Category = "Factory|Body")
+		FOnBodyListChanged OnBodyListChanged;
+
+		// "진행" / "멈춤" / "완료" / "보류" / "–" (모르는 글자는 그대로)
+		UFUNCTION(BlueprintPure, Category = "Factory|Display")
+		static FText GetBodyStateLabel(const FString& State);
+
 		UFUNCTION(BlueprintPure, Category = "Factory|View")
 		TArray<FAgvState> GetAllAgvs() const;
 		
@@ -125,6 +149,8 @@ private:
 	TMap<FName, FStationState> Stations;
 	TMap<FName, FAgvState> Agvs;
 	TMap<FName, FAgvPose> AgvPoses;
+	TMap<FName, FBodyState> Bodies;  // 실습 08
+	TArray<FName> BodyOrder;          // 실습 08: /state 순서
 
 	FTSTicker::FDelegateHandle TickerHandle;
 

@@ -10,6 +10,7 @@
 #include "FactoryApiSubsystem.generated.h"
 
 class FJsonObject;
+class FJsonValue;
 class UFactoryStateSubsystem;
 
 // 서버 끊김 상태가 바뀌었을 때 (true = 끊김, false = 다시 받는 중)
@@ -94,5 +95,10 @@ private:
 
 	bool ParseState(const FString& Body);
 	void ParseStation(UFactoryStateSubsystem& Store, const TSharedPtr<FJsonObject>& Json);
-	void ParseAgv(UFactoryStateSubsystem& Store, const TSharedPtr<FJsonObject>& Json);
+	// 실습 08: bHasBodies면 CarrierBodyId(적재 차체)도 /state bodies에서 정해 넣는다
+	void ParseAgv(UFactoryStateSubsystem& Store, const TSharedPtr<FJsonObject>& Json, bool bHasBodies, FName CarrierBodyId);
+	// 실습 08: bodies → 저장소. 실린 차체(state RUN)를 돌려준다
+	FName ParseBodies(UFactoryStateSubsystem& Store, const TArray<TSharedPtr<FJsonValue>>& Bodies);
+	// 실습 08: faults → 알림
+	void ParseFaults(const TArray<TSharedPtr<FJsonValue>>& Faults);
 };

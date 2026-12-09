@@ -2,6 +2,9 @@
 
 
 #include "SelectionSubsystem.h"
+#include "GameFramework/PlayerController.h"
+#include "Engine/EngineTypes.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/HitResult.h"
 #include "FactoryTypes.h"
 #include "FactoryMap.h"
@@ -34,6 +37,11 @@ void USelectionSubsystem::SelectStation(FName StationId)
 void USelectionSubsystem::SelectAgv(FName AgvId)
 {
 	Select(MakeSelectionTarget(ESelectionKind::Agv, AgvId));
+}
+
+void USelectionSubsystem::SelectBody(FName BodyId)
+{
+	Select(MakeSelectionTarget(ESelectionKind::Body, BodyId));
 }
 
 void USelectionSubsystem::ClearSelection()
@@ -83,4 +91,35 @@ FSelectionTarget USelectionSubsystem::MakeSelectionTarget(ESelectionKind Kind, F
 	Target.Kind = Kind;
 	Target.Id = Id;
 	return Target;
+}
+// ---------------- 실습 08: 마우스 아래 고르기 ----------------
+
+static TAutoConsoleVariable<int32> CVarTwinSelectLog(
+	TEXT("twin.select.log"),
+	0,
+	TEXT("1 = 3D를 누를 때마다 맞힌 액터·컴포넌트를 Output Log에 적음 (엉뚱한 설비가 골라질 때 확인용)"));
+
+bool USelectionSubsystem::SelectUnderCursor(APlayerController* PlayerController)
+{
+	if (!PlayerController)
+	{
+		return false;
+	}
+
+	FHitResult Hit;
+	// bTraceComplex = true: 블렌더에서 가져온 모델의 '자동 충돌 상자' 대신 실제 삼각형으로 잰다.
+	// 자동 충돌은 ㄱ자 팔 전체를 큰 상자 하나로 덮어서, 옆 설비나 매트를 눌러도 이 설비가 맞는다
+	PlayerController->GetHitResultUnderCursorByChannel(
+		UEngineTypes::ConvertToTraceType(ECC_Visibility), /*bTraceComplex*/ true, Hit);
+
+	if (CVarTwinSelectLog.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[TwinSelect] %s · 액터 %s · 컴포넌트 %s"),
+			Hit.bBlockingHit ? TEXT("맞음") : TEXT("빈 곳"),
+			Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("-"),
+			Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("-"));
+	}
+
+	SelectFromHit(Hit);
+	return Hit.bBlockingHit;
 }

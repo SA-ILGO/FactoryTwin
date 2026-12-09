@@ -82,6 +82,8 @@ void UFactoryStateSubsystem::Deinitialize()
 {
 	FTSTicker::RemoveTicker(TickerHandle);
 	Stations.Empty();
+	Bodies.Empty();     // 실습 08
+	BodyOrder.Empty();
 	Super::Deinitialize();
 }
 
@@ -565,4 +567,103 @@ bool UFactoryStateSubsystem::IsSameAgvForView(const FAgvState& Next) const
 		&& Prev->BatteryLevel == Next.BatteryLevel
 		&& Prev->CarrierBodyId == Next.CarrierBodyId
 		&& Prev->Source == Next.Source;
+}
+
+// ---------------- 차체 (실습 08) ----------------
+
+void UFactoryStateSubsystem::SyncBodies(const TArray<FBodyState>& InBodies)
+{
+	const double Now = FPlatformTime::Seconds();
+
+	TArray<FName> NewOrder;
+	TArray<FName> Changed;
+	for (const FBodyState& In : InBodies)
+	{
+		if (In.BodyId.IsNone() || NewOrder.Contains(In.BodyId))
+		{
+			continue;
+		}
+		NewOrder.Add(In.BodyId);
+
+		// 화면에 보이는 값이 바뀌었는지 먼저 본다 (받은 시각은 비교하지 않음)
+		const FBodyState* Prev = Bodies.Find(In.BodyId);
+		const bool bChanged = !Prev
+			|| Prev->State != In.State
+			|| Prev->LastDoneStationId != In.LastDoneStationId
+			|| Prev->Result != In.Result;
+
+		FBodyState& Stored = Bodies.FindOrAdd(In.BodyId);
+		Stored = In;
+		Stored.LastReceivedSeconds = Now;
+
+		if (bChanged)
+		{
+			Changed.Add(In.BodyId);
+		}
+	}
+
+	// /state 목록에서 빠진 차체는 지운다 (새 회차, 오래된 차체 정리)
+	TArray<FName> Removed;
+	for (const TPair<FName, FBodyState>& Pair : Bodies)
+	{
+		if (!NewOrder.Contains(Pair.Key))
+		{
+			Removed.Add(Pair.Key);
+		}
+	}
+	for (const FName& Id : Removed)
+	{
+		Bodies.Remove(Id);
+	}
+
+	const bool bListChanged = NewOrder != BodyOrder;
+	BodyOrder = MoveTemp(NewOrder);
+
+	// 방송은 저장을 다 끝낸 뒤에 (듣는 쪽이 저장소를 다시 읽어도 새 값이 보이게)
+	for (const FName& Id : Changed)
+	{
+		OnBodyIdChanged.Broadcast(Id);
+	}
+	for (const FName& Id : Removed)
+	{
+		OnBodyIdChanged.Broadcast(Id);
+	}
+	if (bListChanged)
+	{
+		OnBodyListChanged.Broadcast();
+	}
+}
+
+bool UFactoryStateSubsystem::GetBodyState(FName BodyId, FBodyState& OutState) const
+{
+	if (const FBodyState* Found = Bodies.Find(BodyId))
+	{
+		OutState = *Found;
+		return true;
+	}
+	return false;
+}
+
+TArray<FBodyState> UFactoryStateSubsystem::GetAllBodies() const
+{
+	TArray<FBodyState> Result;
+	Result.Reserve(BodyOrder.Num());
+	for (const FName& Id : BodyOrder)
+	{
+		if (const FBodyState* Found = Bodies.Find(Id))
+		{
+			Result.Add(*Found);
+		}
+	}
+	return Result;
+}
+
+FText UFactoryStateSubsystem::GetBodyStateLabel(const FString& State)
+{
+	if (State.IsEmpty())   { return FText::FromString(TEXT("–")); }
+	if (State == TEXT("RUN"))  { return NSLOCTEXT("Factory", "BodyRun", "진행"); }
+	if (State == TEXT("STOP")) { return NSLOCTEXT("Factory", "BodyStop", "멈춤"); }
+	if (State == TEXT("DONE")) { return NSLOCTEXT("Factory", "BodyDone", "완료"); }
+	if (State == TEXT("HOLD")) { return NSLOCTEXT("Factory", "BodyHold", "보류"); }
+	return FText::FromString(State); // 모르는 글자는 그대로 보여 준다 (지어내지 않음)
 }

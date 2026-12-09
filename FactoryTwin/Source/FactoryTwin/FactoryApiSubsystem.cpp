@@ -12,6 +12,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "FactoryStateSubsystem.h"
 #include "TwinBridgeSubsystem.h"
+#include "TwinAlarmSubsystem.h"
 
 // ---------------- /state 글자 → 언리얼 값 ----------------
 namespace
@@ -234,11 +235,16 @@ bool UFactoryApiSubsystem::ParseState(const FString& Body)
 		}
 	}
 
+	// 실습 08: 차체를 AGV보다 먼저 읽는다 (AGV의 적재 차체를 bodies에서 정하므로)
+	const TArray<TSharedPtr<FJsonValue>>* Bodies = nullptr;
+	const bool bHasBodies = Root->TryGetArrayField(TEXT("bodies"), Bodies);
+	const FName Carrier = bHasBodies ? ParseBodies(*Store, *Bodies) : NAME_None;
+
 	// AGV: "agv" 하나(초안) 또는 "agvs" 배열 둘 다 받음
 	const TSharedPtr<FJsonObject>* AgvObject = nullptr;
 	if (Root->TryGetObjectField(TEXT("agv"), AgvObject))
 	{
-		ParseAgv(*Store, *AgvObject);
+		ParseAgv(*Store, *AgvObject, bHasBodies, Carrier);
 	}
 	const TArray<TSharedPtr<FJsonValue>>* Agvs = nullptr;
 	if (Root->TryGetArrayField(TEXT("agvs"), Agvs))
@@ -248,12 +254,17 @@ bool UFactoryApiSubsystem::ParseState(const FString& Body)
 			const TSharedPtr<FJsonObject>* Object = nullptr;
 			if (Value.IsValid() && Value->TryGetObject(Object))
 			{
-				ParseAgv(*Store, *Object);
+				ParseAgv(*Store, *Object, bHasBodies, Carrier);
 			}
 		}
 	}
 
-	// bodies · faults · devices 는 06 알림 실습에서 읽는다
+	// 실습 08: 이상 → 아래 알림. devices(스마트태그 link)는 P2라 아직 읽지 않는다
+	const TArray<TSharedPtr<FJsonValue>>* Faults = nullptr;
+	if (Root->TryGetArrayField(TEXT("faults"), Faults))
+	{
+		ParseFaults(*Faults);
+	}
 	return true;
 }
 
@@ -306,7 +317,7 @@ void UFactoryApiSubsystem::ParseStation(UFactoryStateSubsystem& Store, const TSh
 	Store.ApplyStationUpdate(Update);
 }
 
-void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TSharedPtr<FJsonObject>& Json)
+void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TSharedPtr<FJsonObject>& Json, bool bHasBodies, FName CarrierBodyId)
 {
 	const FName Id = GetNameField(Json, TEXT("id"));
 	if (Id.IsNone())
@@ -325,6 +336,12 @@ void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TShared
 	if (!At.IsNone())
 	{
 		Update.LastStationId = At;
+	}
+
+	// 실습 08: 적재 차체는 /state 몫 (AGV는 차체 번호를 모른다. Pi5가 투입·P1 태그로 묶는다)
+	if (bHasBodies)
+	{
+		Update.CarrierBodyId = CarrierBodyId;
 	}
 
 	// 실습 07: 중계가 살아 있고 pose를 받고 있으면 움직임·목적지·연결은 pose(5Hz)가 주인이다.
@@ -363,4 +380,111 @@ void UFactoryApiSubsystem::ParseAgv(UFactoryStateSubsystem& Store, const TShared
 	Update.LastReceivedSeconds = AgeToSeconds(Json, TEXT("last_age_s"), Now);
 
 	Store.ApplyAgvUpdate(Update);
+}
+
+// ---------------- 실습 08: 차체 · 이상 ----------------
+
+FName UFactoryApiSubsystem::ParseBodies(UFactoryStateSubsystem& Store, const TArray<TSharedPtr<FJsonValue>>& Bodies)
+{
+	TArray<FBodyState> List;
+	FName Carrier = NAME_None;
+
+	for (const TSharedPtr<FJsonValue>& Value : Bodies)
+	{
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		if (!Value.IsValid() || !Value->TryGetObject(Object))
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject>& Json = *Object;
+
+		FBodyState Body;
+		Body.BodyId = GetNameField(Json, TEXT("id"));
+		if (Body.BodyId.IsNone())
+		{
+			continue;
+		}
+
+		Json->TryGetStringField(TEXT("state"), Body.State); // null이면 빈 글자 = 모름
+		Body.LastDoneStationId = GetNameField(Json, TEXT("last_done"));
+
+		FString Result;
+		if (Json->TryGetStringField(TEXT("result"), Result))
+		{
+			if (Result == TEXT("OK"))      { Body.Result = EInspectionResult::Ok; }
+			else if (Result == TEXT("NG")) { Body.Result = EInspectionResult::Ng; }
+			else                           { WarnOnce(FString::Printf(TEXT("%s result=%s"), *Body.BodyId.ToString(), *Result)); }
+		}
+
+		// AGV는 한 대이고 차체는 출발부터 검사까지 실린 채 다닌다 → 진행(RUN) 중인 차체 = 실린 차체
+		if (Carrier.IsNone() && Body.State == TEXT("RUN"))
+		{
+			Carrier = Body.BodyId;
+		}
+		List.Add(Body);
+	}
+
+	Store.SyncBodies(List);
+	return Carrier;
+}
+
+void UFactoryApiSubsystem::ParseFaults(const TArray<TSharedPtr<FJsonValue>>& Faults)
+{
+	UTwinAlarmSubsystem* AlarmSystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTwinAlarmSubsystem>() : nullptr;
+	if (!AlarmSystem)
+	{
+		return;
+	}
+
+	TArray<FTwinAlarm> List;
+	for (const TSharedPtr<FJsonValue>& Value : Faults)
+	{
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		if (!Value.IsValid() || !Value->TryGetObject(Object))
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject>& Json = *Object;
+
+		double Seq = -1.0;
+		const FName Code = GetNameField(Json, TEXT("code"));
+		if (!Json->TryGetNumberField(TEXT("seq"), Seq) || Code.IsNone())
+		{
+			continue; // 순번·코드가 없으면 같은 이상인지 알 수 없어 받지 않는다
+		}
+
+		FTwinAlarm Alarm;
+		// (회차, 발생 순번)이 열쇠. 새 회차면 같은 순번이라도 다른 이상
+		Alarm.Key = FString::Printf(TEXT("F-%d-%d"), RunId, static_cast<int32>(Seq));
+		Alarm.Origin = EAlarmOrigin::Field;
+		Alarm.Code = Code;
+		Alarm.EntityId = GetNameField(Json, TEXT("at"));
+		Alarm.BodyId = GetNameField(Json, TEXT("body"));
+
+		FString Stage;
+		Json->TryGetStringField(TEXT("stage"), Stage);
+		if (Stage == TEXT("SEEN"))                                   { Alarm.Stage = EAlarmStage::Seen; }
+		else if (Stage == TEXT("CLEARED") || Stage == TEXT("CLEAR")) { Alarm.Stage = EAlarmStage::Cleared; }
+		else
+		{
+			Alarm.Stage = EAlarmStage::Raised;
+			if (Stage != TEXT("RAISED"))
+			{
+				WarnOnce(FString::Printf(TEXT("fault stage=%s"), *Stage));
+			}
+		}
+
+		double Test = 0.0;
+		Alarm.bTest = Json->TryGetNumberField(TEXT("test"), Test) && Test >= 1.0;
+
+		// "F02 태그 미판독" (설명을 모르는 코드는 코드만)
+		const FText CodeText = UTwinAlarmSubsystem::GetFieldCodeText(Code);
+		Alarm.Message = CodeText.IsEmpty()
+			? FText::FromName(Code)
+			: FText::Format(NSLOCTEXT("TwinApi", "FaultMsg", "{0} {1}"), FText::FromName(Code), CodeText);
+
+		List.Add(Alarm);
+	}
+
+	AlarmSystem->SyncFieldFaults(List);
 }

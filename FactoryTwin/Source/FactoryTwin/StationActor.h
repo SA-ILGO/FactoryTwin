@@ -69,6 +69,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station")
 	float BadgeGapCm = 3.0f;
 
+	// 실습 08: 배지를 옆으로 옮길 양 (배치도 cm, X·Y). 배지가 옆 설비를 가리면 레벨에서 이 공정만 고친다
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Station")
+	FVector2D BadgeOffsetCm = FVector2D::ZeroVector;
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> LampMID;

@@ -30,3 +30,19 @@ POST http://127.0.0.1:8080/fake/slow?seconds=0
 
 ### 처음 상태로
 POST http://127.0.0.1:8080/fake/reset
+
+### ---- 실습 08: 이상(알림) 흉내 ----
+### P2에 F02(태그 미판독) 발생 → 언리얼 아래 알림 빨강 줄, 상태바 빨강 배지
+POST http://127.0.0.1:8080/fake/fault?code=F02&at=P2
+
+### AGV에 E20(선 이탈), 시험 이상으로 → '시험' 딱지
+POST http://127.0.0.1:8080/fake/fault?code=E20&at=AGV-001&test=1
+
+### 1번 이상을 '봤다'로 (현장 화면에서 누른 것처럼) → 주황
+POST http://127.0.0.1:8080/fake/fault/1?stage=SEEN
+
+### 1번 이상 해제 (현장 버튼) → 회색, 활성 수에서 빠짐
+POST http://127.0.0.1:8080/fake/fault/1?stage=CLEARED
+
+### 이상 목록 비우기 → 언리얼에서 줄이 사라짐
+DELETE http://127.0.0.1:8080/fake/faults

@@ -2,6 +2,7 @@ package com.factorytwin.fakeserver;
 
 import com.factorytwin.fakeserver.StateDtos.AgvDto;
 import com.factorytwin.fakeserver.StateDtos.BodyDto;
+import com.factorytwin.fakeserver.StateDtos.FaultDto;
 import com.factorytwin.fakeserver.StateDtos.StateResponse;
 import com.factorytwin.fakeserver.StateDtos.StationDto;
 import java.util.ArrayList;
@@ -39,6 +40,42 @@ public class FactoryScenario {
         double since;    // 이 상태가 된 시각 (초)
         double lastRx;   // 마지막 alive 시각 (초)
     }
+
+    // 실습 08: 차체 이력과 이상
+    static final int BODY_HISTORY = 6;       // /state bodies에 최근 몇 대까지 넣을지
+    static final int NG_EVERY = 3;           // 3대마다 한 대 NG (검사 칸·차체 목록 확인용)
+
+    private static final class Body {
+        final String id;
+        String state = "RUN";
+        String lastDone;
+        String result;
+
+        Body(String id) {
+            this.id = id;
+        }
+    }
+
+    private static final class Fault {
+        final int seq;
+        final String code;
+        final String at;
+        final String body;
+        String stage = "RAISED";
+        final int test;
+
+        Fault(int seq, String code, String at, String body, int test) {
+            this.seq = seq;
+            this.code = code;
+            this.at = at;
+            this.body = body;
+            this.test = test;
+        }
+    }
+
+    private final List<Body> bodies = new ArrayList<>();
+    private final List<Fault> faults = new ArrayList<>();
+    private int faultSeq = 0;
 
     private final Map<String, Station> stations = new LinkedHashMap<>();
     private int bodyNo = 1;
@@ -79,6 +116,10 @@ public class FactoryScenario {
             stations.put(id, s);
         }
         bodyNo = 1;
+        bodies.clear();
+        bodies.add(new Body(body()));   // 처음 차체는 LOAD에 서 있는 AGV 위
+        faults.clear();
+        faultSeq = 0;
         stopIndex = 0;
         moving = false;
         phase = 0;
@@ -116,7 +157,7 @@ public class FactoryScenario {
         switch (phase) {
             case 0 -> { setSt(id, "WAIT", true, now); phase = 1; wait = 1.0; }            // 도착: 허가 대기
             case 1 -> { setSt(id, "WORK", true, now); phase = 2; wait = atLoad ? LOAD_S : WORK_S; }
-            case 2 -> { setSt(id, "DONE", true, now); phase = 3; wait = 1.0; }            // 완료
+            case 2 -> { setSt(id, "DONE", true, now); finishBody(id); phase = 3; wait = 1.0; } // 완료
             case 3 -> {                                                                    // 출발
                 setSt(id, "IDLE", false, now);
                 stopIndex = (stopIndex + 1) % STATIONS.size();
@@ -128,12 +169,43 @@ public class FactoryScenario {
                 moving = false;
                 if (stopIndex == 0) {
                     bodyNo++;
+                    addBody();                                                             // 새 차체를 싣는다
                 }
                 phase = 0;
                 wait = 0.3;
             }
         }
         nextStep = now + wait;
+    }
+
+    // 실습 08: 공정이 끝나면 지금 차체의 last_done을 고치고, 검사가 끝나면 결과를 붙인다
+    private void finishBody(String stationId) {
+        Body current = currentBody();
+        if (current == null) {
+            return;
+        }
+        current.lastDone = stationId;
+        if ("INSP".equals(stationId)) {
+            current.result = (bodyNo % NG_EVERY == 0) ? "NG" : "OK";
+            current.state = "DONE";   // 검사까지 끝난 차체는 AGV에서 내린 것으로 봄 → 다음 LOAD까지 실린 차체 없음
+        }
+    }
+
+    private Body currentBody() {
+        String id = body();
+        for (Body b : bodies) {
+            if (b.id.equals(id)) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    private void addBody() {
+        bodies.add(new Body(body()));
+        while (bodies.size() > BODY_HISTORY) {
+            bodies.remove(0);   // 오래된 것부터 (언리얼은 목록에서 빠진 차체를 지운다)
+        }
     }
 
     // 50ms마다. 시나리오를 한 걸음 진행하고, 끊기지 않은 공정의 alive를 갱신
@@ -180,9 +252,16 @@ public class FactoryScenario {
             agv = new AgvDto(AGV_ID, "WORKING_AT", 0, here, next, 1);
         }
 
-        return new StateResponse(1, "FAKE", list, agv,
-                List.of(new BodyDto(body(), "RUN", null, null)),
-                List.of(), List.of());
+        List<BodyDto> bodyList = new ArrayList<>();
+        for (Body b : bodies) {
+            bodyList.add(new BodyDto(b.id, b.state, b.lastDone, b.result));
+        }
+        List<FaultDto> faultList = new ArrayList<>();
+        for (Fault f : faults) {
+            faultList.add(new FaultDto(f.seq, f.code, f.at, f.body, f.stage, f.test));
+        }
+
+        return new StateResponse(1, "FAKE", list, agv, bodyList, faultList, List.of());
     }
 
     // ---------------- 시험용 조작 ----------------
@@ -221,6 +300,39 @@ public class FactoryScenario {
         forced.put(key, upper);
     }
 
+    // 실습 08: 이상 흉내. at이 공정이면 그 공정의 지금 차체를 붙인다
+    public synchronized int raiseFault(String code, String at, boolean test) {
+        String where = at.toUpperCase();
+        String bodyAt = null;
+        Station s = stations.get(where);
+        if (s != null) {
+            bodyAt = s.body;
+        } else if (!where.equals(AGV_ID)) {
+            throw new IllegalArgumentException("모르는 대상: " + at + " (LOAD, P1~P4, INSP, AGV-001)");
+        }
+        Fault f = new Fault(++faultSeq, code.toUpperCase(), where, bodyAt, test ? 1 : 0);
+        faults.add(f);
+        return f.seq;
+    }
+
+    public synchronized void setFaultStage(int seq, String stage) {
+        String upper = stage.toUpperCase();
+        if (!List.of("RAISED", "SEEN", "CLEARED").contains(upper)) {
+            throw new IllegalArgumentException("모르는 stage: " + stage + " (RAISED, SEEN, CLEARED)");
+        }
+        for (Fault f : faults) {
+            if (f.seq == seq) {
+                f.stage = upper;
+                return;
+            }
+        }
+        throw new IllegalArgumentException("없는 이상 seq: " + seq);
+    }
+
+    public synchronized void clearFaults() {
+        faults.clear();
+    }
+
     public synchronized void setPaused(boolean on) {
         paused = on;
     }
@@ -241,6 +353,8 @@ public class FactoryScenario {
         m.put("slow_s", slowSeconds);
         m.put("agv_at", STATIONS.get(stopIndex));
         m.put("moving", moving);
+        m.put("bodies", bodies.size());
+        m.put("faults", faults.size());
         return m;
     }
 }
