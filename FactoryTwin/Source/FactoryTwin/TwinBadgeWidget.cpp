@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinBadgeWidget.h"
 #include "Components/Border.h"
@@ -6,6 +6,7 @@
 #include "FactoryStateSubsystem.h"
 #include "TwinViewLibrary.h"
 #include "TwinPerfSubsystem.h"
+#include "TwinPalette.h"
 
 #define LOCTEXT_NAMESPACE "TwinBadge"
 
@@ -66,7 +67,14 @@ void UTwinBadgeWidget::RefreshBadge()
 	UTwinViewLibrary::GetStationRowView(this, nullptr, StationId, Title, StateText, StateColor, ZoneColor);
 
 	TxtBadge->SetText(FText::Format(LOCTEXT("Badge", "{0} · {1}"), FText::FromName(StationId), StateText));
-	BadgeBorder->SetBrushColor(StateColor);
+	BadgeBorder->SetBrushColor(FLinearColor(1,1,1,.94f));
+	FStationState State;
+	const UFactoryStateSubsystem* Store = GetFactoryStore();
+	const bool Known = Store && Store->GetStationState(StationId, State);
+	const FLinearColor TextColor = Known && State.Connection == EDataFreshness::Online
+		? (State.Operation == EOperationState::Error ? TwinPalette::ErrorBar() : TwinPalette::Text())
+		: TwinPalette::WarnText();
+	TxtBadge->SetColorAndOpacity(FSlateColor(TextColor));
 
 	UTwinPerfSubsystem::AddUiTime(this, FPlatformTime::Seconds() - StartSeconds);
 }

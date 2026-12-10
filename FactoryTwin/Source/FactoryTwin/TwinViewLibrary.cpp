@@ -1,4 +1,4 @@
-﻿#include "TwinViewLibrary.h"
+#include "TwinViewLibrary.h"
 
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
@@ -8,6 +8,7 @@
 #include "TwinBridgeSubsystem.h"
 #include "AgvActor.h"
 #include "TwinPerfSubsystem.h"
+#include "TwinPalette.h"
 
 #define LOCTEXT_NAMESPACE "TwinView"
 
@@ -21,11 +22,11 @@ namespace
 	const FText Dash = FText::FromString(TEXT("–"));
 
 	// UI 명세의 색: 지연은 주황, 끊김은 진한 회색
-	const FLinearColor StaleOrange(0.91f, 0.45f, 0.05f, 1.0f);
+	const FLinearColor StaleOrange = TwinPalette::WarnText();
 	const FLinearColor OfflineGray(0.23f, 0.26f, 0.31f, 1.0f);
 	const FLinearColor TextDefault(0.06f, 0.09f, 0.16f, 1.0f);
 	const FLinearColor AgvStopped(0.35f, 0.45f, 0.55f, 1.0f);
-	const FLinearColor AgvMoving(0.10f, 0.55f, 0.95f, 1.0f);
+	const FLinearColor AgvMoving = TwinPalette::Accent();
 
 	// 상태 저장소(UFactoryStateSubsystem) 가져오기
 	UFactoryStateSubsystem* GetStore(const UObject* WorldContextObject)
@@ -55,7 +56,30 @@ namespace
 		{
 		case EDataFreshness::Offline: return OfflineGray;
 		case EDataFreshness::Stale:   return StaleOrange;
-		default:                      return UFactoryStateSubsystem::GetDisplayColor(State);
+		default:
+			switch (State.Operation)
+			{
+			case EOperationState::Working: return TwinPalette::Accent();
+			case EOperationState::Error: return TwinPalette::ErrorBar();
+			case EOperationState::Waiting: return TwinPalette::WarnBg();
+			case EOperationState::Complete: return TwinPalette::Selected();
+			default: return TwinPalette::ChipGreyBg();
+			}
+		}
+	}
+
+	// Badge backgrounds and text foregrounds use separate contrast rules.
+	FLinearColor StationTextColor(const FStationState& State)
+	{
+		if (State.Connection == EDataFreshness::Offline) return OfflineGray;
+		if (State.Connection == EDataFreshness::Stale) return TwinPalette::WarnText();
+		switch (State.Operation)
+		{
+		case EOperationState::Working: return TwinPalette::AccentText();
+		case EOperationState::Waiting: return TwinPalette::WarnText();
+		case EOperationState::Complete: return TwinPalette::AccentDeep();
+		case EOperationState::Error: return TwinPalette::ErrorBar();
+		default: return TwinPalette::TextSub();
 		}
 	}
 
@@ -302,7 +326,7 @@ bool UTwinViewLibrary::BuildDetail(
 		Rows.Add(Row(
 			LOCTEXT("Operation", "작업 상태"),
 			UFactoryStateSubsystem::GetOperationLabel(State.Operation),
-			StationColor(State)));
+			StationTextColor(State)));
 
 		// 1. 램프 상태
 		FText LampText = Dash;

@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -9,6 +9,7 @@
 #include "TwinDetailPanelWidget.generated.h"
 
 class UTextBlock;
+class UHorizontalBox;
 class UVerticalBox;
 class UDataTable;
 class UTwinDetailRowWidget;
@@ -46,6 +47,11 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UVerticalBox> DetailRows;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UHorizontalBox> BatteryBlocks;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtBattery;
 
 private:
 	FTimerHandle TickHandle;

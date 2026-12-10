@@ -1,6 +1,10 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinDetailPanelWidget.h"
+#include "Components/HorizontalBox.h"
+#include "Components/SizeBox.h"
+#include "Components/Border.h"
+#include "TwinPalette.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/World.h"
@@ -86,6 +90,24 @@ void UTwinDetailPanelWidget::Refresh()
 		}
 	}
 
+	if (BatteryBlocks)
+	{
+		const FSelectionTarget Target = CurrentTarget();
+		FAgvState Agv;
+		const UFactoryStateSubsystem* Store = GetFactoryStore();
+		const bool bAgv = Target.Kind == ESelectionKind::Agv && Store && Store->GetAgvState(Target.Id, Agv);
+		BatteryBlocks->SetVisibility(bAgv ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		if (bAgv)
+		{
+			for (int32 Index = 0; Index < 5; ++Index)
+				if (USizeBox* Size = Cast<USizeBox>(BatteryBlocks->GetChildAt(Index)))
+					if (UBorder* Block = Cast<UBorder>(Size->GetContent()))
+						Block->SetBrushColor(Index < Agv.BatteryLevel ? TwinPalette::Accent() : TwinPalette::Line());
+			if (TxtBattery) TxtBattery->SetText(Agv.BatteryLevel > 0
+				? FText::Format(LOCTEXT("BatteryBars", "배터리 {0}칸"), Agv.BatteryLevel)
+				: LOCTEXT("BatteryUnknown", "배터리 확인 안 됨"));
+		}
+	}
 	ShowRows(Rows);
 
 	UTwinPerfSubsystem::AddUiTime(this, FPlatformTime::Seconds() - StartSeconds);

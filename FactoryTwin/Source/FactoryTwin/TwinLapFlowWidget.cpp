@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinLapFlowWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -42,21 +42,6 @@ void UTwinLapFlowWidget::NativeConstruct()
 	const TArray<FName> Ids = UTwinViewLibrary::GetStationIdsInOrder(StationDefs);
 	for (int32 Index = 0; Index < Ids.Num(); ++Index)
 	{
-		if (Index > 0)
-		{
-			// 칸 사이 화살표 "›"
-			UTextBlock* Arrow = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-			Arrow->SetText(FText::FromString(TEXT("›")));
-			Arrow->SetColorAndOpacity(FSlateColor(FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("94A3B8")))));
-			FSlateFontInfo Font = Arrow->GetFont();
-			Font.Size = 16;
-			Arrow->SetFont(Font);
-			if (UHorizontalBoxSlot* ArrowSlot = Cells->AddChildToHorizontalBox(Arrow))
-			{
-				ArrowSlot->SetVerticalAlignment(VAlign_Center);
-				ArrowSlot->SetPadding(FMargin(4.0f, 0.0f));
-			}
-		}
 
 		UTwinLapCellWidget* Cell = CreateWidget<UTwinLapCellWidget>(this, CellClass);
 		if (!Cell)
@@ -109,6 +94,7 @@ void UTwinLapFlowWidget::HandleAgvIdChanged(FName ChangedId)
 void UTwinLapFlowWidget::HandleBodyIdChanged(FName ChangedId)
 {
 	RefreshLapSummary(); // 실린 차체의 진행이 바뀌었을 수 있음
+	for (UTwinLapCellWidget* Cell : CellWidgets) if (Cell) Cell->RefreshTime();
 }
 
 void UTwinLapFlowWidget::RefreshLapSummary()

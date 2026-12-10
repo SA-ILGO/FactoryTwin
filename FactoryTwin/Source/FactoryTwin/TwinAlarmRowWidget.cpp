@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinAlarmRowWidget.h"
 #include "Components/Border.h"
@@ -74,7 +74,7 @@ void UTwinAlarmRowWidget::SetAlarm(const FTwinAlarm& InAlarm, const UDataTable* 
 			Alarm.Stage == EAlarmStage::Cleared ? LOCTEXT("Cleared", "해제") :
 			bField ? LOCTEXT("Raised", "발생 · 미확인") : LOCTEXT("Active", "진행 중");
 		TxtStage->SetText(Alarm.bTest ? FText::Format(LOCTEXT("Test", "시험 · {0}"), StageText) : StageText);
-		TxtStage->SetColorAndOpacity(FSlateColor(bCleared ? TwinPalette::TextMuted() : Bar));
+		TxtStage->SetColorAndOpacity(FSlateColor(bCleared ? TwinPalette::TextMuted() : (bField && Alarm.Stage == EAlarmStage::Raised ? TwinPalette::ErrorBar() : TwinPalette::WarnText())));
 	}
 
 	if (BtnLocate)

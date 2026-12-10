@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinLapCellWidget.h"
 #include "Components/Border.h"
@@ -9,6 +9,7 @@
 #include "TwinViewLibrary.h"
 #include "TwinPerfSubsystem.h"
 #include "TwinPalette.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 
 namespace
 {
@@ -80,7 +81,7 @@ void UTwinLapCellWidget::RefreshStation()
 	// 상태 글자(IDLE/WAIT/WORK/DONE/FAULT)와 색은 목록 줄과 같은 함수 한 곳에서 나온다
 	UTwinViewLibrary::GetStationRowView(this, StationDefs, StationId, Title, StateText, StateColor, ZoneColor);
 
-	TxtTitle->SetText(Title);
+	TxtTitle->SetText(StepCircle ? UTwinViewLibrary::GetStationName(StationDefs, StationId) : Title);
 	TxtState->SetText(StateText);
 	StateBadge->SetBrushColor(StateColor);
 	ZoneBar->SetColorAndOpacity(ZoneColor);
@@ -113,9 +114,12 @@ void UTwinLapCellWidget::RefreshSelected()
 	{
 		return;
 	}
+	if (StepCircle) { RefreshTime(); return; }
 	const USelectionSubsystem* Selection = GetSelection();
 	const bool bSelected = Selection && Selection->IsSelected(ESelectionKind::Station, StationId);
-	CellBorder->SetBrushColor(bSelected ? CellSelected : CellNormal);
+	CellBorder->SetBrushColor(StepCircle
+		? (bSelected ? FLinearColor(CellSelected.R, CellSelected.G, CellSelected.B, .28f) : FLinearColor::Transparent)
+		: (bSelected ? CellSelected : CellNormal));
 }
 
 // ---------------- 이벤트 ----------------
@@ -155,77 +159,102 @@ namespace
 
 void UTwinLapCellWidget::RefreshTime()
 {
-	if (!TxtSub)
-	{
-		return;
-	}
 	const UFactoryStateSubsystem* Store = GetFactoryStore();
+	const FStationDefRow* Def = StationDefs ? StationDefs->FindRow<FStationDefRow>(StationId, TEXT("Timeline"), false) : nullptr;
+	if (!Store || !Def) return;
+	const TArray<FName> Ids = UTwinViewLibrary::GetStationIdsInOrder(StationDefs);
+	const int32 LastOrder = Ids.IsEmpty() ? 0 : StationDefs->FindRow<FStationDefRow>(Ids.Last(), TEXT("Timeline"))->Order;
 	FStationState State;
-	if (!Store || !Store->GetStationState(StationId, State))
-	{
-		TxtSub->SetText(FText::FromString(TEXT("–")));
-		TxtSub->SetColorAndOpacity(FSlateColor(TwinPalette::TextMuted()));
-		return;
-	}
+	const bool bKnown = Store->GetStationState(StationId, State);
+	const bool bWarn = !bKnown || State.Connection != EDataFreshness::Online || State.Operation == EOperationState::Error;
 
-	FText Text = FText::FromString(TEXT("–"));
-	FLinearColor Color = TwinPalette::TextSub();
-
-	if (State.Connection != EDataFreshness::Online)
+	FBodyState Body;
+	bool bHasBody = false;
+	for (const FAgvState& Agv : Store->GetAllAgvs())
 	{
-		// 지연·끊김이 먼저 (작업 상태는 믿을 수 없으므로)
-		Text = FText::Format(NSLOCTEXT("TwinLapCell", "Late", "{0} · {1}"),
-			State.Connection == EDataFreshness::Stale
-				? NSLOCTEXT("TwinLapCell", "Stale", "데이터 지연")
-				: NSLOCTEXT("TwinLapCell", "Offline", "끊김"),
-			UTwinViewLibrary::FormatAge(State.LastReceivedSeconds));
-		Color = TwinPalette::WarnBar();
+		if (!Agv.CarrierBodyId.IsNone() && Store->GetBodyState(Agv.CarrierBodyId, Body)) { bHasBody = true; break; }
 	}
-	else if (State.Operation == EOperationState::Working || State.Operation == EOperationState::Waiting
-		|| State.Operation == EOperationState::Error)
+	if (!bHasBody)
 	{
-		// "BODY-003 · 02:14" (상태가 된 시각을 모르면 차체만)
-		const FText Body = State.BodyId.IsNone() ? FText::FromString(TEXT("–")) : FText::FromName(State.BodyId);
-		Text = State.StateSinceSeconds > 0.0
-			? FText::Format(NSLOCTEXT("TwinLapCell", "BodyTime", "{0} · {1}"), Body, FormatElapsed(State.StateSinceSeconds))
-			: Body;
-	}
-	else if (State.Operation == EOperationState::Complete && !State.BodyId.IsNone())
-	{
-		Text = FText::Format(NSLOCTEXT("TwinLapCell", "Done", "{0} 완료"), FText::FromName(State.BodyId));
-	}
-	else
-	{
-		// IDLE: 검사 칸은 직전 결과, 다른 칸은 AGV가 오고 있으면 "다음 정지 지점"
-		bool bInspectShown = false;
-		if (StationId == TEXT("INSP"))
+		for (const FBodyState& Candidate : Store->GetAllBodies())
 		{
-			const TArray<FBodyState> Bodies = Store->GetAllBodies();
-			for (int32 Index = Bodies.Num() - 1; Index >= 0; --Index)
-			{
-				if (Bodies[Index].Result != EInspectionResult::None)
-				{
-					Text = FText::Format(NSLOCTEXT("TwinLapCell", "LastResult", "직전 {0} {1}"),
-						FText::FromName(Bodies[Index].BodyId),
-						Bodies[Index].Result == EInspectionResult::Ok ? FText::FromString(TEXT("OK")) : FText::FromString(TEXT("NG")));
-					bInspectShown = true;
-					break;
-				}
-			}
-		}
-		if (!bInspectShown)
-		{
-			for (const FAgvState& Agv : Store->GetAllAgvs())
-			{
-				if (Agv.Motion == EAgvMotion::Moving && Agv.NextStationId == StationId)
-				{
-					Text = NSLOCTEXT("TwinLapCell", "Next", "다음 정지 지점");
-					break;
-				}
-			}
+			if (Candidate.State == TEXT("RUN") && (!bHasBody || Candidate.LastReceivedSeconds >= Body.LastReceivedSeconds))
+			{ Body = Candidate; bHasBody = true; }
 		}
 	}
-
-	TxtSub->SetText(Text);
-	TxtSub->SetColorAndOpacity(FSlateColor(Color));
+	int32 CurrentOrder = INDEX_NONE;
+	if (bHasBody)
+	{
+		int32 Step = 0, Total = 0;
+		UTwinViewLibrary::GetBodyProgress(StationDefs, Body, Step, Total);
+		CurrentOrder = Step; // Number of completed stops = zero-based next stop.
+	}
+	// A working/waiting station is authoritative, including MOCK without /state bodies.
+	for (FName Id : Ids)
+	{
+		FStationState Active;
+		if (Store->GetStationState(Id, Active) && (!bHasBody || Active.BodyId == Body.BodyId)
+			&& (Active.Operation == EOperationState::Working || Active.Operation == EOperationState::Waiting || Active.Operation == EOperationState::Error))
+		{
+			CurrentOrder = StationDefs->FindRow<FStationDefRow>(Id, TEXT("Timeline"))->Order;
+			break;
+		}
+	}
+	const bool bCurrent = Def->Order == CurrentOrder;
+	const bool bPassed = CurrentOrder != INDEX_NONE && Def->Order < CurrentOrder;
+	const USelectionSubsystem* Selection = GetSelection();
+	const bool bSelected = Selection && Selection->IsSelected(ESelectionKind::Station, StationId);
+	if (CellBorder)
+	{
+		const FLinearColor Outline = bCurrent ? (bWarn ? TwinPalette::WarnBar() : TwinPalette::Accent()) : FLinearColor::Transparent;
+		CellBorder->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, 4.f, Outline, bCurrent ? 1.5f : 0.f));
+		CellBorder->SetBrushColor(bCurrent ? (bWarn ? TwinPalette::WarnBg() : TwinPalette::Hex(TEXT("DBEAFE")))
+			: bSelected ? TwinPalette::Selected() : FLinearColor::Transparent);
+	}
+	if (TxtTitle) TxtTitle->SetColorAndOpacity(FSlateColor(bCurrent ? TwinPalette::AccentDeep() : TwinPalette::Text()));
+	FLinearColor Bg = TwinPalette::StepIdleBg(), Fg = TwinPalette::TextMuted(), BigColor = Fg;
+	if (bPassed) { Bg = TwinPalette::Selected(); Fg = TwinPalette::AccentDeep(); BigColor = TwinPalette::Text(); }
+	if (bCurrent) { Bg = TwinPalette::Accent(); Fg = FLinearColor::White; BigColor = TwinPalette::Accent(); }
+	if (bWarn) { Bg = TwinPalette::WarnBg(); Fg = BigColor = TwinPalette::WarnText(); }
+	if (StepCircle) StepCircle->SetBrushColor(Bg);
+	if (TxtStepNo) { TxtStepNo->SetText(FText::AsNumber(Def->Order)); TxtStepNo->SetColorAndOpacity(FSlateColor(Fg)); }
+	if (StepLine)
+	{
+		StepLine->SetVisibility(Def->Order == LastOrder ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+		StepLine->SetColorAndOpacity(bPassed ? TwinPalette::Accent() : TwinPalette::Line());
+	}
+	FText Big = FText::FromString(TEXT("—"));
+	FText Sub = NSLOCTEXT("TwinTimeline", "Idle", "대기");
+	FLinearColor SubColor = TwinPalette::TextSub();
+	if (bCurrent && bKnown)
+	{
+		if (State.StateSinceSeconds > 0.0 && State.Operation != EOperationState::Idle)
+			Big = FormatElapsed(State.StateSinceSeconds);
+		Sub = State.Operation == EOperationState::Working ? NSLOCTEXT("TwinTimeline", "Working", "작업 중")
+			: State.Operation == EOperationState::Error ? NSLOCTEXT("TwinTimeline", "Fault", "장비 이상")
+			: NSLOCTEXT("TwinTimeline", "Waiting", "대기 중");
+	}
+	else if (bPassed) Sub = NSLOCTEXT("TwinTimeline", "Done", "완료");
+	if (bWarn)
+	{
+		Sub = !bKnown ? NSLOCTEXT("TwinTimeline", "NoData", "수신 안 됨")
+			: State.Connection == EDataFreshness::Offline ? NSLOCTEXT("TwinTimeline", "Offline", "끊김")
+			: State.Connection == EDataFreshness::Stale ? NSLOCTEXT("TwinTimeline", "Stale", "데이터 지연")
+			: NSLOCTEXT("TwinTimeline", "Fault", "장비 이상");
+		SubColor = TwinPalette::WarnText();
+	}
+	if (Def->Order == LastOrder && !bCurrent)
+	{
+		const FBodyState* Latest = nullptr;
+		const TArray<FBodyState> Bodies = Store->GetAllBodies();
+		for (const FBodyState& Candidate : Bodies)
+			if (Candidate.Result != EInspectionResult::None && (!Latest || Candidate.LastReceivedSeconds >= Latest->LastReceivedSeconds)) Latest = &Candidate;
+		if (Latest)
+		{
+			Big = FText::FromString(Latest->Result == EInspectionResult::Ok ? TEXT("OK") : TEXT("NG"));
+			if (!bWarn) Sub = FText::Format(NSLOCTEXT("TwinTimeline", "Last", "직전 {0}"), FText::FromName(Latest->BodyId));
+		}
+	}
+	if (TxtBig) { TxtBig->SetText(Big); TxtBig->SetColorAndOpacity(FSlateColor(BigColor)); }
+	if (TxtSub) { TxtSub->SetText(Sub); TxtSub->SetColorAndOpacity(FSlateColor(SubColor)); }
 }

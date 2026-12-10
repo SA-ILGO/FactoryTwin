@@ -1,9 +1,10 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Styling/SlateColor.h"
 #include "TwinPanelWidget.generated.h"
 
 class UFactoryStateSubsystem;
@@ -23,6 +24,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Twin")
 	USelectionSubsystem* GetSelection() const;
+
+	// Used by light-theme Blueprint property bindings, preserving existing row and dock logic.
+	UFUNCTION(BlueprintPure, Category = "Twin|Theme")
+	FSlateColor GetStateBadgeTextColor() const;
+	UFUNCTION(BlueprintPure, Category = "Twin|Theme")
+	ESlateVisibility GetLeftCardVisibility() const;
+	UFUNCTION(BlueprintPure, Category = "Twin|Theme")
+	ESlateVisibility GetRightCardVisibility() const;
 
 protected:
 	// 버튼이 처리하지 않은 클릭은 패널이 받아서 끝냄 → 3D 선택이 바뀌지 않음

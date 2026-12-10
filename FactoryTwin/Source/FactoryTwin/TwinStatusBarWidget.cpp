@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinStatusBarWidget.h"
 #include "Components/TextBlock.h"
@@ -16,7 +16,7 @@
 namespace
 {
 	// 상태바 바탕이 어두워도 밝아도 읽히는 색. 바꾸고 싶으면 여기만
-	const FLinearColor LinkOk      = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("22C55E")));
+	const FLinearColor LinkOk      = TwinPalette::AccentText();
 	const FLinearColor LinkLost    = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("F59E0B")));
 	const FLinearColor LinkWaiting = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("94A3B8")));
 }
@@ -67,7 +67,7 @@ void UTwinStatusBarWidget::RefreshAll()
 
 	if (TxtMode)
 	{
-		TxtMode->SetText(bServer ? LOCTEXT("ModeServer", "SERVER") : LOCTEXT("ModeMock", "MOCK"));
+		TxtMode->SetText(bServer ? LOCTEXT("ModeServer", "● SERVER") : LOCTEXT("ModeMock", "● MOCK"));
 	}
 
 	if (TxtLastReceive)
@@ -99,24 +99,24 @@ void UTwinStatusBarWidget::RefreshLink()
 	const UFactoryApiSubsystem* Api = UFactoryApiSubsystem::Get(this);
 	if (!Api || !Api->IsEnabled())
 	{
-		TxtLink->SetText(LOCTEXT("LinkSim", "SIM"));
+		TxtLink->SetText(LOCTEXT("LinkSim", "● SIM"));
 		TxtLink->SetColorAndOpacity(FSlateColor(LinkWaiting));
 		return;
 	}
 
 	if (Api->IsServerLost())
 	{
-		TxtLink->SetText(LOCTEXT("LinkLost", "서버 끊김"));
-		TxtLink->SetColorAndOpacity(FSlateColor(LinkLost));
+		TxtLink->SetText(LOCTEXT("LinkLost", "● 서버 끊김"));
+		TxtLink->SetColorAndOpacity(FSlateColor(TwinPalette::WarnText()));
 	}
 	else if (!Api->HasEverReceived())
 	{
-		TxtLink->SetText(LOCTEXT("LinkWaiting", "연결 중…"));
+		TxtLink->SetText(LOCTEXT("LinkWaiting", "● 연결 중…"));
 		TxtLink->SetColorAndOpacity(FSlateColor(LinkWaiting));
 	}
 	else
 	{
-		TxtLink->SetText(LOCTEXT("LinkOk", "서버 연결"));
+		TxtLink->SetText(LOCTEXT("LinkOk", "● 서버 연결"));
 		TxtLink->SetColorAndOpacity(FSlateColor(LinkOk));
 	}
 }
@@ -145,25 +145,25 @@ void UTwinStatusBarWidget::RefreshRelay()
 
 	if (!Bridge || !Bridge->IsEnabled())
 	{
-		Text = LOCTEXT("RelayOff", "중계 꺼짐");
+		Text = LOCTEXT("RelayOff", "● 중계 꺼짐");
 	}
 	else if (!Bridge->HasEverReceived())
 	{
-		Text = LOCTEXT("RelayWaiting", "중계 기다리는 중");
+		Text = LOCTEXT("RelayWaiting", "● 중계 기다리는 중");
 	}
 	else if (Bridge->IsRelayLost())
 	{
-		Text = LOCTEXT("RelayLost", "중계 끊김");
-		Color = TwinPalette::LinkWarn();
+		Text = LOCTEXT("RelayLost", "● 중계 끊김");
+		Color = TwinPalette::WarnText();
 	}
 	else if (!Bridge->IsRelayCameraOk())
 	{
-		Text = LOCTEXT("CamOff", "웹캠 꺼짐");
-		Color = TwinPalette::LinkWarn();
+		Text = LOCTEXT("CamOff", "● 웹캠 꺼짐");
+		Color = TwinPalette::WarnText();
 	}
 	else
 	{
-		Text = LOCTEXT("RelayOk", "중계 받는 중");
+		Text = LOCTEXT("RelayOk", "● 중계 받는 중");
 		Color = TwinPalette::LinkOk();
 	}
 	TxtRelay->SetText(Text);
@@ -187,12 +187,14 @@ void UTwinStatusBarWidget::RefreshAlarm()
 		? FText::Format(LOCTEXT("AlarmCount", "▲ 알림 {0}"), Active)
 		: LOCTEXT("AlarmNone", "알림 없음"));
 
+	if (TxtAlarm) TxtAlarm->SetColorAndOpacity(FSlateColor(Active > 0 ? FLinearColor::White : TwinPalette::TextSub()));
+
 	if (AlarmBadge)
 	{
 		// 현장 이상 '발생'(아무도 안 봄)이 있으면 빨강, 그 밖의 활성 알림은 주황, 없으면 투명
 		const FLinearColor Badge = Unseen > 0 ? TwinPalette::ErrorBar()
 			: Active > 0 ? TwinPalette::WarnBar()
-			: FLinearColor::Transparent;
+			: TwinPalette::ChipGreyBg();
 		AlarmBadge->SetBrushColor(Badge);
 	}
 }
