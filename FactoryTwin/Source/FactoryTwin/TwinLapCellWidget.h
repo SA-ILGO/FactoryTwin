@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -54,6 +54,16 @@ protected:
 	// 실습 08 (없어도 됨): 칸 셋째 줄. "BODY-003 · 02:14" / "데이터 지연 · 4.0초 전" / "직전 BODY-002 NG"
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TxtSub;
+
+	// GT-25 timeline. Optional bindings preserve older Blueprint variants.
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> StepCircle;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtStepNo;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> StepLine;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TxtBig;
 
 private:
 	FName StationId;

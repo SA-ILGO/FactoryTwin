@@ -1,11 +1,13 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinBodyRowWidget.h"
+#include "Engine/Texture2D.h"
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "FactoryStateSubsystem.h"
 #include "TwinViewLibrary.h"
 #include "TwinPalette.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 
 void UTwinBodyRowWidget::InitRow(FName InBodyId, UDataTable* InStationDefs)
 {
@@ -66,17 +68,24 @@ void UTwinBodyRowWidget::RefreshBody()
 	TxtBody->SetText(Title);
 	TxtState->SetText(StateText);
 
-	if (bOutline)
+	FLinearColor Background = StateColor;
+	FLinearColor Foreground = FLinearColor::White;
+	if (bOutline) { Background = FLinearColor::White; Foreground = TwinPalette::Text(); }
+	else if (StateText.EqualTo(FText::FromString(TEXT("OK")))) { Background = TwinPalette::Selected(); Foreground = TwinPalette::AccentDeep(); }
+	else if (StateColor.Equals(TwinPalette::WarnText())) { Background = TwinPalette::WarnBg(); Foreground = TwinPalette::WarnText(); }
+	static TWeakObjectPtr<UTexture2D> FillTexture;
+	if (!FillTexture.IsValid()) FillTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Twin/Textures/T_StateBadgeFill.T_StateBadgeFill"));
+	if (!bOutline && FillTexture.IsValid())
 	{
-		// NG: 흰 바탕 + 진한 글자. 외곽선은 WBP의 StateBadge 바깥 Border(진한 남색 1px)로 그린다
-		StateBadge->SetBrushColor(FLinearColor::White);
-		TxtState->SetColorAndOpacity(FSlateColor(TwinPalette::Text()));
+		FSlateBrush Brush;
+		Brush.SetResourceObject(FillTexture.Get()); Brush.ImageSize = FVector2D(32, 32);
+		Brush.DrawAs = ESlateBrushDrawType::Box; Brush.Margin = FMargin(.375f);
+		StateBadge->SetBrush(Brush);
 	}
-	else
-	{
-		StateBadge->SetBrushColor(StateColor);
-		TxtState->SetColorAndOpacity(FSlateColor(FLinearColor::White));
-	}
+	else StateBadge->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, 10.f,
+		bOutline ? TwinPalette::Text() : FLinearColor::Transparent, bOutline ? 1.f : 0.f));
+	StateBadge->SetBrushColor(Background);
+	TxtState->SetColorAndOpacity(FSlateColor(Foreground));
 }
 
 void UTwinBodyRowWidget::RefreshSelected()

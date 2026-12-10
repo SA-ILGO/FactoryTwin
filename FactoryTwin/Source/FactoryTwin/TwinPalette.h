@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -12,6 +12,17 @@
 namespace TwinPalette
 {
 	inline FLinearColor Hex(const TCHAR* Text) { return FLinearColor::FromSRGBColor(FColor::FromHex(Text)); }
+
+	// GT-25: light surfaces and semantic UI colors (3D lamp colors stay independent).
+	inline FLinearColor ScreenBg()     { return Hex(TEXT("E9EFF8")); }
+	inline FLinearColor CardBg()       { return FLinearColor::White; }
+	inline FLinearColor Accent()       { return Hex(TEXT("2563EB")); }
+	inline FLinearColor AccentText()   { return Hex(TEXT("1D4ED8")); }
+	inline FLinearColor AccentDeep()   { return Hex(TEXT("1E3A8A")); }
+	inline FLinearColor StepIdleBg()   { return Hex(TEXT("F1F5F9")); }
+	inline FLinearColor Line()         { return Hex(TEXT("DCE4F0")); }
+	inline FLinearColor ChipGreyBg()   { return Hex(TEXT("EEF2F7")); }
+	inline FLinearColor WarnText()     { return Hex(TEXT("B45309")); }
 
 	// 글자
 	inline FLinearColor Text()      { return Hex(TEXT("0F172A")); } // 기본 (거의 검정)
@@ -28,7 +39,7 @@ namespace TwinPalette
 
 	// 선택 · 상태바
 	inline FLinearColor Selected()  { return Hex(TEXT("E0E7F5")); }
-	inline FLinearColor LinkOk()    { return Hex(TEXT("22C55E")); }
+	inline FLinearColor LinkOk()    { return AccentText(); }
 	inline FLinearColor LinkWarn()  { return Hex(TEXT("F59E0B")); }
 	inline FLinearColor LinkIdle()  { return Hex(TEXT("94A3B8")); }
 }

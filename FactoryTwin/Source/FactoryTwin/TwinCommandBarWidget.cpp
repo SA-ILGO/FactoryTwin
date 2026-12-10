@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinCommandBarWidget.h"
 #include "Components/Button.h"
@@ -9,6 +9,7 @@
 #include "FactoryApiSubsystem.h"
 #include "TwinBridgeSubsystem.h"
 #include "TwinAlarmSubsystem.h"
+#include "TwinPalette.h"
 
 #define LOCTEXT_NAMESPACE "TwinCommandBar"
 
@@ -113,6 +114,8 @@ void UTwinCommandBarWidget::Refresh()
 	const FText StopReason = bMock ? LOCTEXT("Mock", "MOCK 화면 · 요청 없음") : StopBlockedReason(Target);
 	const FText SeenReason = bMock ? LOCTEXT("Mock", "MOCK 화면 · 요청 없음") : SeenBlockedReason(Target);
 
+	if (TxtStop) TxtStop->SetColorAndOpacity(FSlateColor(StopReason.IsEmpty() ? FLinearColor::White : TwinPalette::TextMuted()));
+	if (TxtSeen) TxtSeen->SetColorAndOpacity(FSlateColor(SeenReason.IsEmpty() ? TwinPalette::AccentText() : TwinPalette::TextMuted()));
 	if (BtnStop)       { BtnStop->SetIsEnabled(StopReason.IsEmpty()); }
 	if (TxtStopReason) { TxtStopReason->SetText(StopReason); }
 	if (BtnSeen)       { BtnSeen->SetIsEnabled(SeenReason.IsEmpty()); }

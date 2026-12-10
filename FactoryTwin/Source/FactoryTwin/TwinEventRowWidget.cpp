@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "TwinEventRowWidget.h"
 #include "Components/TextBlock.h"
@@ -27,7 +27,7 @@ void UTwinEventRowWidget::SetEvent(const FTwinEvent& InEvent)
 	{
 		TxtText->SetText(InEvent.Text);
 		// 글자는 기본 검정, 지연·끊김·이상만 주황 (UI 시안 ⑫)
-		TxtText->SetColorAndOpacity(FSlateColor(InEvent.bWarning ? TwinPalette::WarnBar() : TwinPalette::Text()));
+		TxtText->SetColorAndOpacity(FSlateColor(InEvent.bWarning ? TwinPalette::WarnText() : TwinPalette::Text()));
 	}
 }
 
